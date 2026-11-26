@@ -1,0 +1,162 @@
+
+<div class="pagina-fallas">
+
+  <div class="encabezado">
+    <div>
+      <h1>Gestión de fallas</h1>
+      <p>Registro y seguimiento de fallas en equipos tecnológicos.</p>
+    </div>
+  </div>
+
+  <!-- Formulario para registrar fallas -->
+  <section class="formulario-contenedor">
+
+    <div class="titulo-seccion">
+      <h2>Registrar nueva falla</h2>
+      <p>Completa los datos para registrar una falla asociada a una orden de mantenimiento.</p>
+    </div>
+
+    <form (ngSubmit)="registrarFalla()" #formulario="ngForm">
+
+      <div class="campos-formulario">
+
+        <div class="campo">
+          <label for="orden">Orden de mantenimiento</label>
+
+          <select
+            id="orden"
+            name="orden_id"
+            [(ngModel)]="nuevaFalla.orden_id"
+            required
+          >
+            <option [ngValue]="0" disabled>
+              Selecciona una orden
+            </option>
+
+            <option
+              *ngFor="let orden of ordenes"
+              [ngValue]="orden.id"
+            >
+              Orden #{{ orden.id }} - {{ orden.equipo }}
+            </option>
+          </select>
+        </div>
+
+        <div class="campo">
+          <label for="severidad">Severidad</label>
+
+          <select
+            id="severidad"
+            name="severidad"
+            [(ngModel)]="nuevaFalla.severidad"
+            required
+          >
+            <option value="LEVE">Leve</option>
+            <option value="GRAVE">Grave</option>
+            <option value="CRITICA">Crítica</option>
+          </select>
+        </div>
+
+        <div class="campo">
+          <label for="fecha">Fecha de la falla</label>
+
+          <input
+            type="date"
+            id="fecha"
+            name="fecha_falla"
+            [(ngModel)]="nuevaFalla.fecha_falla"
+            required
+          >
+        </div>
+
+        <div class="campo campo-completo">
+          <label for="descripcion">Descripción de la falla</label>
+
+          <textarea
+            id="descripcion"
+            name="descripcion"
+            [(ngModel)]="nuevaFalla.descripcion"
+            placeholder="Describe qué ocurrió con el equipo..."
+            rows="4"
+            required
+          ></textarea>
+        </div>
+
+      </div>
+
+      <div class="acciones-formulario">
+        <button
+          type="submit"
+          [disabled]="cargando || !formulario.valid"
+        >
+          {{ cargando ? 'Registrando...' : 'Registrar falla' }}
+        </button>
+      </div>
+
+    </form>
+
+    <div
+      *ngIf="mensaje"
+      class="mensaje"
+      [ngClass]="tipoMensaje"
+    >
+      {{ mensaje }}
+    </div>
+
+  </section>
+
+  <!-- Listado de fallas -->
+  <section class="listado-contenedor">
+
+    <div class="titulo-seccion">
+      <h2>Fallas registradas</h2>
+      <p>Listado de fallas reportadas en el sistema.</p>
+    </div>
+
+    <div class="tabla-contenedor">
+
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Orden</th>
+            <th>Severidad</th>
+            <th>Descripción</th>
+            <th>Fecha</th>
+          </tr>
+        </thead>
+
+        <tbody>
+
+          <tr *ngFor="let falla of fallas">
+            <td>#{{ falla.id }}</td>
+            <td>#{{ falla.orden_id }}</td>
+
+            <td>
+              <span
+                class="etiqueta-severidad"
+                [ngClass]="falla.severidad.toLowerCase()"
+              >
+                {{ falla.severidad }}
+              </span>
+            </td>
+
+            <td>{{ falla.descripcion }}</td>
+            <td>{{ falla.fecha_falla | date:'dd/MM/yyyy' }}</td>
+          </tr>
+
+          <tr *ngIf="fallas.length === 0">
+            <td colspan="5" class="sin-registros">
+              No hay fallas registradas.
+            </td>
+          </tr>
+
+        </tbody>
+      </table>
+
+    </div>
+
+  </section>
+
+</div>
+

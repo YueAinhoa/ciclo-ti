@@ -5,6 +5,11 @@ import { FormsModule } from '@angular/forms';
 import { Api } from '../../core/services/api';
 import { Equipo } from '../../models/equipo.model';
 import { TipoEquipo } from '../../models/tipo-equipo.model';
+import {
+  Core,
+  ResultadoSalud,
+  RecomendacionEquipo
+} from '../../core/services/core';
 
 @Component({
   selector: 'app-equipos',
@@ -16,6 +21,20 @@ export class Equipos implements OnInit {
 
   equipos: Equipo[] = [];
   tipos: TipoEquipo[] = [];
+  resultadosSalud: Record<number, ResultadoSalud> = {};
+  saludCargando: Record<number, boolean> = {};
+  saludError: Record<number, string> = {};
+  // Recomendaciones del Motor 2
+  recomendaciones: RecomendacionEquipo[] = [];
+  recomendacionesCargando = false;
+  recomendacionesError = '';
+  perfilSeleccionado: number | null = null;
+
+perfiles = [
+  { id: 1, nombre: 'Administrador TI' },
+  { id: 2, nombre: 'Técnico de soporte' },
+  { id: 3, nombre: 'Desarrollador' }
+];
 
   codigo_inventario = '';
   tipo_equipo: number | null = null;
@@ -40,8 +59,9 @@ export class Equipos implements OnInit {
   successMessage = '';
 
   constructor(
-    private api: Api,
-    private cdr: ChangeDetectorRef
+  private api: Api,
+  private core: Core,
+  private cdr: ChangeDetectorRef
   ) {}
 
   ngOnInit(): void {
@@ -72,6 +92,58 @@ export class Equipos implements OnInit {
       error: () => {
         this.errorMessage = 'No se pudieron cargar los equipos.';
         this.cargando = false;
+        this.cdr.detectChanges();
+      }
+    });
+  }
+  
+  consultarSalud(equipo: Equipo): void {
+  const id = equipo.id;
+
+  this.saludCargando[id] = true;
+  delete this.saludError[id];
+
+  this.core.obtenerSalud(id).subscribe({
+    next: resultado => {
+      this.resultadosSalud[id] = resultado;
+      this.saludCargando[id] = false;
+      this.cdr.detectChanges();
+    },
+    error: error => {
+      this.saludError[id] = error.error?.error ||
+        'No se pudo calcular la salud del equipo.';
+
+      this.saludCargando[id] = false;
+      this.cdr.detectChanges();
+    }
+  });
+  }
+
+    // Consultar recomendaciones del Motor 2
+    consultarRecomendaciones(): void {
+      if (!this.perfilSeleccionado) {
+        this.recomendacionesError = 'Selecciona un perfil de puesto.';
+        return;
+      }
+
+    this.recomendacionesCargando = true;
+    this.recomendacionesError = '';
+    this.recomendaciones = [];
+
+    this.core.obtenerRecomendaciones(
+      this.perfilSeleccionado
+    ).subscribe({
+      next: resultado => {
+        this.recomendaciones = resultado;
+        this.recomendacionesCargando = false;
+        this.cdr.detectChanges();
+      },
+      error: error => {
+        this.recomendacionesError = error.error?.detail ||
+          error.error?.error ||
+          'No se pudieron obtener las recomendaciones.';
+
+        this.recomendacionesCargando = false;
         this.cdr.detectChanges();
       }
     });

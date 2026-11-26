@@ -74,6 +74,20 @@ export const routes: Routes = [
         path: 'asignaciones',
         loadComponent: () =>
           import('./pages/asignaciones/asignaciones').then(m => m.Asignaciones)
+      },
+
+      {
+        path: 'ordenes-mantenimiento',
+        loadComponent: () =>
+          import('./pages/ordenes-mantenimiento/ordenes-mantenimiento')
+            .then(m => m.OrdenesMantenimiento)
+      },
+
+      // Gestión de fallas
+      {
+        path: 'fallas',
+        loadComponent: () =>
+          import('./pages/fallas/fallas').then(m => m.Fallas)
       }
 
     ]

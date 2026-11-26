@@ -36,7 +36,16 @@ class Equipo(models.Model):
         decimal_places=2
     )
 
-    estado = models.CharField(max_length=30)
+    class Estado(models.TextChoices):
+        ACTIVO = 'Activo', 'Activo'
+        EN_MANTENIMIENTO = 'En mantenimiento', 'En mantenimiento'
+        BAJA_SOLICITADA = 'Baja solicitada', 'Baja solicitada'
+        DADO_DE_BAJA = 'Dado de baja', 'Dado de baja'
+
+    estado = models.CharField(
+        max_length=30,
+        choices=Estado.choices
+    )
 
     ram_gb = models.IntegerField()
     almacenamiento_gb = models.IntegerField()
@@ -44,6 +53,7 @@ class Equipo(models.Model):
     nivel_cpu = models.IntegerField()
 
     salud_bateria = models.IntegerField()
+    tiene_bateria = models.BooleanField(default=True)
 
     ultima_fecha_mantenimiento = models.DateField(
         null=True,

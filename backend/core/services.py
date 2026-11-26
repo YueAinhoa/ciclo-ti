@@ -1,0 +1,402 @@
+
+from decimal import Decimal
+from equipos.models import Equipo, Asignacion
+from usuarios.models import PerfilPuesto
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from .models import (
+    ConfiguracionMotorSalud,
+    OrdenMantenimiento,
+    Falla,
+    IncidenteElectrico,
+    RepuestoOrden,
+)
+
+def restar_un_anio(fecha):
+    """
+    Obtiene la fecha equivalente de hace un año.
+    Maneja correctamente el 29 de febrero.
+    """
+    try:
+        return fecha.replace(year=fecha.year - 1)
+    except ValueError:
+        return fecha.replace(year=fecha.year - 1, day=28)
+
+
+def calcular_meses_transcurridos(fecha_inicio, fecha_fin):
+    """
+    Calcula los meses completos entre dos fechas.
+    """
+    meses = (
+        (fecha_fin.year - fecha_inicio.year) * 12
+        + fecha_fin.month - fecha_inicio.month
+    )
+
+    if fecha_fin.day < fecha_inicio.day:
+        meses -= 1
+
+    return max(0, meses)
+
+
+def calcular_indice_salud(equipo):
+    """
+    Calcula el índice de salud de un equipo según
+    los parámetros configurados para el Motor 1.
+    """
+
+    # Obtener la configuración del Motor 1
+    config = ConfiguracionMotorSalud.obtener()
+
+    hoy = timezone.localdate()
+    fecha_limite = restar_un_anio(hoy)
+
+    # 1. PENALIZACIÓN POR ANTIGÜEDAD
+
+    meses_uso = calcular_meses_transcurridos(
+        equipo.fecha_adquisicion,
+        hoy
+    )
+
+    vida_util = equipo.tipo_equipo.vida_util_meses
+
+    if vida_util <= 0:
+        raise ValueError(
+            'La vida útil del tipo de equipo debe ser mayor que cero.'
+        )
+
+    proporcion_vida_util = min(
+        Decimal('1'),
+        Decimal(meses_uso) / Decimal(vida_util)
+    )
+
+    penalizacion_edad = (
+        config.penalizacion_edad_maxima * proporcion_vida_util
+    )
+
+    # 2. PENALIZACIÓN POR FALLAS
+
+    fallas = Falla.objects.filter(
+        orden__equipo=equipo,
+        fecha_falla__gte=fecha_limite,
+        fecha_falla__lte=hoy
+    )
+
+    puntos_severidad = {
+        'LEVE': config.puntos_falla_leve,
+        'GRAVE': config.puntos_falla_grave,
+        'CRITICA': config.puntos_falla_critica
+    }
+
+    total_puntos_fallas = sum(
+        (
+            puntos_severidad.get(
+                falla.severidad,
+                Decimal('0')
+            )
+            for falla in fallas
+        ),
+        start=Decimal('0')
+    )
+
+    penalizacion_fallas = min(
+        config.penalizacion_fallas_maxima,
+        config.penalizacion_por_punto_falla * total_puntos_fallas
+    )
+
+    # 3. PENALIZACIÓN POR COSTO DE REPARACIONES
+
+    repuestos = RepuestoOrden.objects.filter(
+        orden__equipo=equipo
+    )
+
+    costo_reparaciones = sum(
+        (
+            Decimal(repuesto.cantidad) * repuesto.costo_unitario
+            for repuesto in repuestos
+        ),
+        start=Decimal('0')
+    )
+
+    costo_adquisicion = equipo.costo_adquisicion
+
+    if costo_adquisicion <= 0:
+        raise ValueError(
+            'El costo de adquisición debe ser mayor que cero.'
+        )
+
+    proporcion_reparaciones = (
+        costo_reparaciones / costo_adquisicion
+    )
+
+    proporcion_costo_normalizada = (
+        proporcion_reparaciones / config.proporcion_costo_limite
+    )
+
+    penalizacion_costo = (
+        config.penalizacion_costo_maxima
+        * min(Decimal('1'), proporcion_costo_normalizada)
+    )
+
+    # 4. PENALIZACIÓN POR COMPONENTES
+
+    if equipo.tiene_bateria:
+        salud_bateria = Decimal(str(equipo.salud_bateria))
+    else:
+        salud_bateria = Decimal('100')
+
+    penalizacion_bateria = (
+        config.penalizacion_bateria_maxima
+        * (Decimal('1') - salud_bateria / Decimal('100'))
+    )
+
+    es_hdd = 'HDD' in equipo.tipo_almacenamiento.upper()
+
+    penalizacion_almacenamiento = (
+        config.penalizacion_hdd if es_hdd else Decimal('0')
+    )
+
+    penalizacion_componentes = (
+        penalizacion_bateria
+        + penalizacion_almacenamiento
+    )
+
+    # 5. PENALIZACIÓN POR INCIDENTES ELÉCTRICOS
+
+    incidentes = IncidenteElectrico.objects.filter(
+        equipo=equipo,
+        fecha_incidente__gte=fecha_limite,
+        fecha_incidente__lte=hoy
+    )
+
+    cantidad_incidentes = incidentes.count()
+
+    penalizacion_electrica = min(
+        config.penalizacion_electrica_maxima,
+        config.penalizacion_por_incidente
+        * Decimal(cantidad_incidentes)
+    )
+
+    # 6. CÁLCULO DEL ÍNDICE DE SALUD
+
+    indice = max(
+        Decimal('0'),
+        Decimal('100')
+        - penalizacion_edad
+        - penalizacion_fallas
+        - penalizacion_costo
+        - penalizacion_componentes
+        - penalizacion_electrica
+    )
+
+    indice = round(indice, 2)
+
+    # 7. CLASIFICACIÓN Y RECOMENDACIÓN
+
+    if indice >= config.umbral_saludable:
+        nivel = 'SALUDABLE'
+        recomendacion = 'Mantener el plan de mantenimiento vigente'
+
+    elif indice >= config.umbral_vigilancia:
+        nivel = 'EN_VIGILANCIA'
+        recomendacion = 'Reforzar el mantenimiento y planificar el reemplazo'
+
+    else:
+        nivel = 'CRITICO'
+        recomendacion = 'Evaluar la baja del equipo'
+
+    # 8. REGLAS INDEPENDIENTES DEL ÍNDICE
+
+    recomendar_baja_por_costo = (
+        proporcion_reparaciones >= config.proporcion_costo_limite
+    )
+
+    alerta_vida_util = meses_uso >= vida_util
+
+    return {
+        'equipo': equipo.codigo_inventario,
+
+        'indice_salud': float(indice),
+        'nivel': nivel,
+        'recomendacion': recomendacion,
+
+        'detalle': {
+            'meses_uso': meses_uso,
+            'vida_util_meses': vida_util,
+
+            'penalizacion_edad': float(round(penalizacion_edad, 2)),
+            'total_puntos_fallas': float(total_puntos_fallas),
+            'penalizacion_fallas': float(round(penalizacion_fallas, 2)),
+
+            'costo_reparaciones': float(costo_reparaciones),
+            'proporcion_reparaciones': float(
+                round(proporcion_reparaciones, 4)
+            ),
+            'penalizacion_costo': float(round(penalizacion_costo, 2)),
+
+            'salud_bateria': float(salud_bateria),
+            'penalizacion_componentes': float(
+                round(penalizacion_componentes, 2)
+            ),
+
+            'cantidad_incidentes_electricos': cantidad_incidentes,
+            'penalizacion_electrica': float(
+                round(penalizacion_electrica, 2)
+            )
+        },
+
+        'alertas': {
+            'recomendar_baja_por_costo': recomendar_baja_por_costo,
+            'alerta_vida_util': alerta_vida_util
+        }
+    }
+
+
+def recomendar_equipos(perfil, equipo_actual=None):
+    """
+    Motor 2: recomienda hasta tres equipos que cumplan
+    los requisitos de un perfil de puesto.
+
+    Los candidatos deben estar activos, disponibles
+    y tener un índice de salud igual o superior a 40.
+    """
+
+    if perfil.ram_minima_gb <= 0 or perfil.nivel_cpu_minimo <= 0:
+        raise ValueError(
+            'Los requisitos mínimos de RAM y CPU deben ser mayores que cero.'
+        )
+
+    # Obtener los equipos que ya tienen una asignación vigente.
+    equipos_asignados = Asignacion.objects.filter(
+        vigente=True
+    ).values_list('equipo_id', flat=True)
+
+    # Filtrar candidatos disponibles.
+    candidatos = Equipo.objects.filter(
+        tipo_equipo__nombre__iexact='Laptop',
+        estado=Equipo.Estado.ACTIVO,
+        ram_gb__gte=perfil.ram_minima_gb,
+        almacenamiento_gb__gte=perfil.almacenamiento_minimo_gb,
+        nivel_cpu__gte=perfil.nivel_cpu_minimo
+    ).exclude(
+        id__in=equipos_asignados
+    )
+
+    if equipo_actual is not None:
+        candidatos = candidatos.exclude(pk=equipo_actual.pk)
+
+    recomendaciones = []
+
+    for equipo in candidatos:
+        # Calcular salud mediante el Motor 1.
+        resultado_salud = calcular_indice_salud(equipo)
+        salud = Decimal(str(resultado_salud['indice_salud']))
+
+        # Descartar equipos con salud inferior a 40.
+        if salud < Decimal('40'):
+            continue
+
+        # Calcular sobredimensionamiento.
+        proporcion_ram = (
+            Decimal(equipo.ram_gb) /
+            Decimal(perfil.ram_minima_gb)
+        )
+
+        proporcion_cpu = (
+            Decimal(equipo.nivel_cpu) /
+            Decimal(perfil.nivel_cpu_minimo)
+        )
+
+        sobredimensionamiento = (
+            proporcion_ram + proporcion_cpu
+        ) / Decimal('2')
+
+        # Calcular ajuste y puntaje final.
+        ajuste = Decimal('100') / sobredimensionamiento
+
+        puntaje = (
+            Decimal('0.6') * ajuste
+            + Decimal('0.4') * salud
+        )
+
+        recomendaciones.append({
+            'equipo': equipo.codigo_inventario,
+            'equipo_id': equipo.id,
+            'indice_salud': float(salud),
+            'sobredimensionamiento': float(
+                round(sobredimensionamiento, 2)
+            ),
+            'ajuste': float(round(ajuste, 2)),
+            'puntaje': float(round(puntaje, 2)),
+            'explicacion': (
+                f'Cumple los requisitos del perfil {perfil.nombre}: '
+                f'{equipo.ram_gb} GB de RAM, '
+                f'{equipo.almacenamiento_gb} GB de almacenamiento '
+                f'y nivel CPU {equipo.nivel_cpu}. '
+                f'Índice de salud: {salud}.'
+            )
+        })
+
+    # Ordenar de mayor a menor puntaje.
+    recomendaciones.sort(
+        key=lambda item: (-item['puntaje'], item['equipo'])
+    )
+
+    # Devolver como máximo tres recomendaciones.
+    return recomendaciones[:3]
+
+def generar_orden_mantenimiento(equipo, origen, descripcion=''):
+    """
+    Genera una orden de mantenimiento para un equipo.
+
+    Solo permite equipos activos y evita que un equipo
+    tenga más de una orden abierta.
+    """
+
+    # Validar el origen de la orden.
+    origenes_validos = [
+        OrdenMantenimiento.Origen.PROGRAMADO,
+        OrdenMantenimiento.Origen.ALERTA,
+        OrdenMantenimiento.Origen.REPORTE_FALLA,
+    ]
+
+    if origen not in origenes_validos:
+        raise ValueError('El origen de la orden no es válido.')
+
+    # Verificar que el equipo esté activo.
+    if equipo.estado != Equipo.Estado.ACTIVO:
+        raise ValueError(
+            'Solo se pueden generar órdenes para equipos activos.'
+        )
+
+    # Verificar si ya existe una orden abierta.
+    orden_abierta = OrdenMantenimiento.objects.filter(
+        equipo=equipo
+    ).exclude(
+        estado=OrdenMantenimiento.Estado.CERRADA
+    ).exists()
+
+    if orden_abierta:
+        raise ValueError(
+            'El equipo ya tiene una orden de mantenimiento abierta.'
+        )
+
+    # Crear la orden.
+    try:
+        with transaction.atomic():
+            orden = OrdenMantenimiento.objects.create(
+                equipo=equipo,
+                origen=origen,
+                estado=OrdenMantenimiento.Estado.GENERADA,
+                descripcion=descripcion
+            )
+
+    except IntegrityError:
+        raise ValueError(
+            'No se pudo generar la orden porque el equipo '
+            'ya tiene otra orden abierta.'
+        )
+
+    return orden
+
+
