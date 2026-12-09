@@ -350,6 +350,13 @@ class SolicitudCambioEquipo(models.Model):
         PENDIENTE = 'PENDIENTE', 'Pendiente'
         APROBADA = 'APROBADA', 'Aprobada'
         RECHAZADA = 'RECHAZADA', 'Rechazada'
+    orden = models.OneToOneField(
+        OrdenMantenimiento,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='solicitud_cambio_equipo'
+    )
 
     solicitante = models.ForeignKey(
         'usuarios.Usuario',

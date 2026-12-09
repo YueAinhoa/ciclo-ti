@@ -11,6 +11,8 @@ from .models import (
     Falla,
     IncidenteElectrico,
     RepuestoOrden,
+    Dictamen,
+    HistorialEquipo,
 )
 
 def restar_un_anio(fecha):
@@ -537,3 +539,127 @@ def priorizar_ordenes_mantenimiento():
     )
 
     return resultados
+def asignar_tecnico_orden(orden, tecnico):
+    """
+    Asigna un técnico activo a una orden de mantenimiento
+    y cambia el equipo a En mantenimiento.
+    """
+
+    if not tecnico.is_active or tecnico.rol.nombre != 'Tecnico':
+        raise ValueError('El usuario seleccionado no es un técnico activo.')
+
+    if orden.estado != OrdenMantenimiento.Estado.GENERADA:
+        raise ValueError('Solo se pueden asignar órdenes generadas.')
+
+    with transaction.atomic():
+        orden = OrdenMantenimiento.objects.select_for_update().select_related(
+            'equipo'
+        ).get(pk=orden.pk)
+
+        if orden.estado != OrdenMantenimiento.Estado.GENERADA:
+            raise ValueError('Solo se pueden asignar órdenes generadas.')
+
+        equipo = orden.equipo
+        estado_anterior = equipo.estado
+
+        orden.tecnico = tecnico
+        orden.estado = OrdenMantenimiento.Estado.ASIGNADA
+        orden.fecha_asignacion = timezone.now()
+
+        orden.save(update_fields=[
+            'tecnico',
+            'estado',
+            'fecha_asignacion'
+        ])
+
+        equipo.estado = Equipo.Estado.EN_MANTENIMIENTO
+        equipo.save(update_fields=['estado'])
+
+        HistorialEquipo.objects.create(
+            equipo=equipo,
+            usuario=tecnico,
+            estado_anterior=estado_anterior,
+            estado_nuevo=equipo.estado,
+            observacion=f'Orden #{orden.id} asignada al técnico {tecnico.nombre} {tecnico.apellido}.'
+        )
+
+    return orden
+def iniciar_diagnostico_orden(orden):
+    """
+    Cambia una orden asignada al estado EN_DIAGNOSTICO.
+    """
+
+    if orden.estado != OrdenMantenimiento.Estado.ASIGNADA:
+        raise ValueError(
+            'Solo se pueden iniciar diagnósticos de órdenes asignadas.'
+        )
+
+    if not orden.tecnico:
+        raise ValueError(
+            'La orden debe tener un técnico asignado.'
+        )
+
+    orden.estado = OrdenMantenimiento.Estado.EN_DIAGNOSTICO
+
+    orden.save(update_fields=['estado'])
+
+    return orden
+def finalizar_reparacion(orden, usuario):
+    """
+    Finaliza una reparación y cierra la orden de mantenimiento.
+    """
+
+    with transaction.atomic():
+
+        orden = OrdenMantenimiento.objects.select_for_update().select_related(
+            'equipo',
+            'equipo__tipo_equipo'
+        ).get(pk=orden.pk)
+
+        if orden.estado != OrdenMantenimiento.Estado.EN_DIAGNOSTICO:
+            raise ValueError(
+                'Solo se pueden finalizar órdenes que estén en diagnóstico.'
+            )
+
+        if not hasattr(orden, 'dictamen'):
+            raise ValueError(
+                'La orden debe tener un dictamen antes de finalizar la reparación.'
+            )
+
+        if orden.dictamen.decision_tecnico != Dictamen.Decision.REPARAR:
+            raise ValueError(
+                'Solo se pueden finalizar reparaciones con dictamen REPARAR.'
+            )
+
+        equipo = orden.equipo
+        hoy = timezone.localdate()
+
+        estado_anterior = equipo.estado
+
+        equipo.estado = Equipo.Estado.ACTIVO
+        equipo.ultima_fecha_mantenimiento = hoy
+        equipo.proxima_fecha_mantenimiento = (
+            hoy + timezone.timedelta(
+                days=equipo.tipo_equipo.frecuencia_mantenimiento_dias
+            )
+        )
+
+        equipo.save(update_fields=[
+            'estado',
+            'ultima_fecha_mantenimiento',
+            'proxima_fecha_mantenimiento'
+        ])
+
+        HistorialEquipo.objects.create(
+            equipo=equipo,
+            usuario=usuario,
+            estado_anterior=estado_anterior,
+            estado_nuevo=equipo.estado,
+            observacion=f'Reparación finalizada. Orden #{orden.id}.'
+        )
+
+        orden.estado = OrdenMantenimiento.Estado.CERRADA
+        orden.fecha_cierre = timezone.now()
+        orden.save(update_fields=['estado', 'fecha_cierre'])
+
+        return orden

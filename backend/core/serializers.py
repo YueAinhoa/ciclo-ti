@@ -1,11 +1,7 @@
-
 from rest_framework import serializers
-from .models import OrdenMantenimiento
-from equipos.models import Equipo
-from .models import OrdenMantenimiento, Falla
-
-
-
+from .models import OrdenMantenimiento, Falla, IncidenteElectrico
+from equipos.models import Equipo, Asignacion
+from usuarios.models import Usuario, Area, PerfilPuesto
 class ResultadoSaludSerializer(serializers.Serializer):
     equipo = serializers.CharField()
     indice_salud = serializers.FloatField()
@@ -13,8 +9,16 @@ class ResultadoSaludSerializer(serializers.Serializer):
     recomendacion = serializers.CharField()
     detalle = serializers.DictField()
     alertas = serializers.DictField()
-
-
+from .models import (
+    OrdenMantenimiento,
+    Falla,
+    IncidenteElectrico,
+    Repuesto,
+    RepuestoOrden,
+    Dictamen,
+    SolicitudBaja,
+    SolicitudCambioEquipo
+)
 class RecomendacionEquipoSerializer(serializers.Serializer):
     equipo = serializers.CharField()
     equipo_id = serializers.IntegerField()
@@ -56,6 +60,7 @@ class OrdenMantenimientoSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+
 class FallaSerializer(serializers.ModelSerializer):
 
     orden_id = serializers.PrimaryKeyRelatedField(
@@ -73,3 +78,173 @@ class FallaSerializer(serializers.ModelSerializer):
             'fecha_falla',
         ]
         read_only_fields = ['id']
+class IncidenteElectricoSerializer(serializers.ModelSerializer):
+
+    equipo_id = serializers.PrimaryKeyRelatedField(
+        queryset=Equipo.objects.all(),
+        source='equipo'
+    )
+
+    class Meta:
+        model = IncidenteElectrico
+        fields = [
+            'id',
+            'equipo_id',
+            'descripcion',
+            'fecha_incidente',
+        ]
+        read_only_fields = ['id']
+class RepuestoOrdenSerializer(serializers.ModelSerializer):
+
+    orden_id = serializers.PrimaryKeyRelatedField(
+        queryset=OrdenMantenimiento.objects.all(),
+        source='orden'
+    )
+
+    repuesto_id = serializers.PrimaryKeyRelatedField(
+        queryset=Repuesto.objects.filter(activo=True),
+        source='repuesto'
+    )
+
+    subtotal = serializers.ReadOnlyField()
+
+    class Meta:
+        model = RepuestoOrden
+        fields = [
+            'id',
+            'orden_id',
+            'repuesto_id',
+            'cantidad',
+            'costo_unitario',
+            'subtotal',
+        ]
+        read_only_fields = ['id', 'subtotal']
+class DictamenSerializer(serializers.ModelSerializer):
+
+    orden_id = serializers.PrimaryKeyRelatedField(
+        queryset=OrdenMantenimiento.objects.all(),
+        source='orden'
+    )
+
+    class Meta:
+        model = Dictamen
+        fields = [
+            'id',
+            'orden_id',
+            'decision_sistema',
+            'decision_tecnico',
+            'observacion',
+            'fecha_emision',
+        ]
+        read_only_fields = ['id', 'fecha_emision']
+class SolicitudBajaSerializer(serializers.ModelSerializer):
+
+    orden_id = serializers.PrimaryKeyRelatedField(
+        queryset=OrdenMantenimiento.objects.all(),
+        source='orden'
+    )
+
+    responsable_borrado_id = serializers.PrimaryKeyRelatedField(
+        queryset=Usuario.objects.all(),
+        source='responsable_borrado',
+        required=False,
+        allow_null=True
+    )
+
+    class Meta:
+        model = SolicitudBaja
+        fields = [
+            'id',
+            'orden_id',
+            'estado',
+            'motivo',
+            'observacion_admin',
+            'fecha_solicitud',
+            'fecha_resolucion',
+            'metodo_borrado',
+            'fecha_borrado',
+            'responsable_borrado_id',
+        ]
+        read_only_fields = [
+            'id',
+            'estado',
+            'observacion_admin',
+            'fecha_solicitud',
+            'fecha_resolucion',
+        ]
+
+
+class SolicitudCambioEquipoSerializer(serializers.ModelSerializer):
+
+    orden_id = serializers.PrimaryKeyRelatedField(
+        queryset=OrdenMantenimiento.objects.all(),
+        source='orden',
+        required=False,
+        allow_null=True
+    )
+    solicitante_id = serializers.PrimaryKeyRelatedField(
+    queryset=Usuario.objects.filter(is_active=True),
+    source='solicitante'
+    )
+
+    equipo_actual_id = serializers.PrimaryKeyRelatedField(
+        queryset=Equipo.objects.all(),
+        source='equipo_actual'
+    )
+
+    area_destino_id = serializers.PrimaryKeyRelatedField(
+        queryset=Area.objects.all(),
+        source='area_destino',
+        required=False,
+        allow_null=True
+    )
+
+    perfil_destino_id = serializers.PrimaryKeyRelatedField(
+        queryset=PerfilPuesto.objects.all(),
+        source='perfil_destino'
+    )
+
+    equipo_seleccionado_id = serializers.PrimaryKeyRelatedField(
+        queryset=Equipo.objects.all(),
+        source='equipo_seleccionado',
+        required=False,
+        allow_null=True
+    )
+
+    class Meta:
+        model = SolicitudCambioEquipo
+        fields = [
+            'id',
+            'orden_id',
+            'solicitante_id',
+            'equipo_actual_id',
+            'area_destino_id',
+            'perfil_destino_id',
+            'equipo_seleccionado_id',
+            'motivo',
+            'estado',
+            'observacion_admin',
+            'fecha_solicitud',
+            'fecha_resolucion',
+        ]
+        read_only_fields = [
+        'id', 'estado', 'observacion_admin',
+        'fecha_solicitud', 'fecha_resolucion',
+        ]
+    def validate(self, attrs):
+        solicitante = attrs.get('solicitante')
+        equipo_actual = attrs.get('equipo_actual')
+
+        tiene_asignacion = Asignacion.objects.filter(
+            colaborador=solicitante,
+            equipo=equipo_actual,
+            vigente=True
+        ).exists()
+
+        if not tiene_asignacion:
+            raise serializers.ValidationError({
+                'equipo_actual_id': (
+                    'El equipo actual no esta asignado al colaborador seleccionado.'
+                )
+            })
+        return attrs
