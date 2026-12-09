@@ -22,7 +22,11 @@ from .models import (
     RepuestoOrden,
     IncidenteElectrico,
 )
-from .services import calcular_indice_salud
+
+from .services import (
+    calcular_indice_salud,
+    priorizar_ordenes_mantenimiento,
+)
 
 
 class MotorSaludTests(TestCase):
@@ -451,4 +455,148 @@ class MotorSaludTests(TestCase):
         codigos = [item['equipo'] for item in resultado]
 
         self.assertNotIn('TEST-060', codigos)
-        
+
+
+class PriorizarOrdenesTests(TestCase):
+
+    def setUp(self):
+        ConfiguracionMotorSalud.objects.create()
+
+        self.tipo = TipoEquipo.objects.create(
+            nombre='Laptop',
+            vida_util_meses=36,
+            frecuencia_mantenimiento_dias=90
+        )
+
+    def crear_equipo(self, codigo):
+        return Equipo.objects.create(
+            codigo_inventario=codigo,
+            tipo_equipo=self.tipo,
+            marca='Dell',
+            modelo='Latitude',
+            fecha_adquisicion=timezone.localdate(),
+            costo_adquisicion=Decimal('900.00'),
+            estado='Activo',
+            ram_gb=16,
+            almacenamiento_gb=512,
+            tipo_almacenamiento='SSD',
+            nivel_cpu=3,
+            salud_bateria=100,
+            tiene_bateria=True,
+            contiene_datos=False
+        )
+
+    def crear_orden(self, codigo, origen='PROGRAMADO',
+                    estado='GENERADA', severidad=None):
+        equipo = self.crear_equipo(codigo)
+
+        orden = OrdenMantenimiento.objects.create(
+            equipo=equipo,
+            origen=origen,
+            estado=estado,
+            descripcion='Orden de prueba de priorización'
+        )
+
+        if severidad:
+            Falla.objects.create(
+                orden=orden,
+                severidad=severidad,
+                descripcion='Falla de prueba',
+                fecha_falla=timezone.localdate()
+            )
+
+        return orden
+
+    def test_falla_critica_genera_prioridad_urgente(self):
+        self.crear_orden('PRI-001', severidad='CRITICA')
+
+        resultado = priorizar_ordenes_mantenimiento()
+
+        self.assertEqual(len(resultado), 1)
+        self.assertEqual(resultado[0]['prioridad'], 'URGENTE')
+        self.assertEqual(resultado[0]['severidad'], 'CRITICA')
+
+    def test_falla_grave_genera_prioridad_alta(self):
+        self.crear_orden('PRI-002', severidad='GRAVE')
+
+        resultado = priorizar_ordenes_mantenimiento()
+
+        self.assertEqual(resultado[0]['prioridad'], 'ALTA')
+        self.assertEqual(resultado[0]['severidad'], 'GRAVE')
+
+    def test_falla_leve_genera_prioridad_media(self):
+        self.crear_orden('PRI-003', severidad='LEVE')
+
+        resultado = priorizar_ordenes_mantenimiento()
+
+        self.assertEqual(resultado[0]['prioridad'], 'MEDIA')
+        self.assertEqual(resultado[0]['severidad'], 'LEVE')
+
+    def test_alerta_sin_falla_genera_prioridad_media(self):
+        self.crear_orden(
+            'PRI-004',
+            origen='ALERTA'
+        )
+
+        resultado = priorizar_ordenes_mantenimiento()
+
+        self.assertEqual(resultado[0]['prioridad'], 'MEDIA')
+        self.assertIsNone(resultado[0]['severidad'])
+
+    def test_mantenimiento_programado_genera_prioridad_baja(self):
+        self.crear_orden('PRI-005')
+
+        resultado = priorizar_ordenes_mantenimiento()
+
+        self.assertEqual(resultado[0]['prioridad'], 'BAJA')
+
+    def test_excluye_ordenes_cerradas(self):
+        self.crear_orden(
+            'PRI-006',
+            estado='CERRADA',
+            severidad='CRITICA'
+        )
+
+        resultado = priorizar_ordenes_mantenimiento()
+
+        self.assertEqual(len(resultado), 0)
+
+    def test_devuelve_campos_requeridos(self):
+        self.crear_orden('PRI-007', severidad='GRAVE')
+
+        resultado = priorizar_ordenes_mantenimiento()
+
+        campos = {
+            'orden_id',
+            'equipo',
+            'origen',
+            'estado',
+            'fecha_generacion',
+            'severidad',
+            'indice_salud',
+            'prioridad',
+            'motivo'
+        }
+
+        self.assertEqual(set(resultado[0].keys()), campos)
+
+    def test_ordenes_con_misma_prioridad_se_ordenan_por_antiguedad(self):
+        orden_antigua = self.crear_orden('PRI-008')
+        orden_reciente = self.crear_orden('PRI-009')
+
+        OrdenMantenimiento.objects.filter(
+            id=orden_antigua.id
+        ).update(
+            fecha_generacion=timezone.now().replace(year=2024)
+        )
+
+        OrdenMantenimiento.objects.filter(
+            id=orden_reciente.id
+        ).update(
+            fecha_generacion=timezone.now().replace(year=2025)
+        )
+
+        resultado = priorizar_ordenes_mantenimiento()
+
+        self.assertEqual(resultado[0]['orden_id'], orden_antigua.id)
+        self.assertEqual(resultado[1]['orden_id'], orden_reciente.id)

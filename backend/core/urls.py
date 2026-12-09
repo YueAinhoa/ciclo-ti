@@ -3,7 +3,8 @@ from .views import (
     SaludEquipoAPIView,
     RecomendacionesEquiposAPIView,
     OrdenesMantenimientoAPIView,
-    FallasAPIView
+    FallasAPIView,
+    PriorizacionOrdenesAPIView
 )
 urlpatterns = [
     path(
@@ -22,8 +23,13 @@ urlpatterns = [
         name='core-ordenes'
     ),
     path(
-    'fallas/',
-    FallasAPIView.as_view(),
-    name='core-fallas'
+        'fallas/',
+        FallasAPIView.as_view(),
+        name='core-fallas'
+    ),
+    path(
+        'priorizacion/',
+        PriorizacionOrdenesAPIView.as_view(),
+        name='core-priorizacion'
     ),
 ]

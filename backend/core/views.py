@@ -12,7 +12,12 @@ from equipos.models import Equipo
 from usuarios.models import PerfilPuesto
 from usuarios.permissions import IsAdministradorTI
 
-from .services import calcular_indice_salud, recomendar_equipos
+from .services import (
+    calcular_indice_salud,
+    recomendar_equipos,
+    priorizar_ordenes_mantenimiento
+)
+
 from .serializers import (
     ResultadoSaludSerializer,
     RecomendacionEquipoSerializer
@@ -169,3 +174,19 @@ class FallasAPIView(APIView):
             serializer.errors,
             status=status.HTTP_400_BAD_REQUEST
         )
+
+
+class PriorizacionOrdenesAPIView(APIView):
+    permission_classes = [IsAdministradorTI]
+
+    def get(self, request):
+        try:
+            resultados = priorizar_ordenes_mantenimiento()
+
+            return Response(resultados)
+
+        except (ValueError, TypeError, ZeroDivisionError) as error:
+            return Response(
+                {'error': str(error)},
+                status=status.HTTP_400_BAD_REQUEST
+            )

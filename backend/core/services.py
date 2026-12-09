@@ -400,3 +400,140 @@ def generar_orden_mantenimiento(equipo, origen, descripcion=''):
     return orden
 
 
+def priorizar_ordenes_mantenimiento():
+    """
+    Organiza las órdenes abiertas según su prioridad de atención.
+
+    No modifica órdenes ni equipos.
+    Utiliza el índice de salud calculado por el Motor 1.
+    """
+
+    # Consultar únicamente las órdenes que no estén cerradas.
+    ordenes = OrdenMantenimiento.objects.filter(
+        estado__in=[
+            OrdenMantenimiento.Estado.GENERADA,
+            OrdenMantenimiento.Estado.ASIGNADA,
+            OrdenMantenimiento.Estado.EN_DIAGNOSTICO,
+        ]
+    ).select_related(
+        'equipo',
+        'equipo__tipo_equipo'
+    ).prefetch_related(
+        'fallas'
+    )
+
+    resultados = []
+
+    # Valores para ordenar las prioridades.
+    niveles_prioridad = {
+        'URGENTE': 1,
+        'ALTA': 2,
+        'MEDIA': 3,
+        'BAJA': 4,
+    }
+
+    # Valores para comparar las severidades.
+    severidades = {
+        'LEVE': 1,
+        'GRAVE': 2,
+        'CRITICA': 3,
+    }
+
+    for orden in ordenes:
+
+        # Obtener la falla de mayor severidad.
+        fallas = list(orden.fallas.all())
+
+        falla_principal = max(
+            fallas,
+            key=lambda falla: severidades.get(
+                falla.severidad, 0
+            ),
+            default=None
+        )
+
+        severidad = (
+            falla_principal.severidad
+            if falla_principal else None
+        )
+
+        # Calcular el índice de salud mediante el Motor 1.
+        try:
+            resultado_salud = calcular_indice_salud(
+                orden.equipo
+            )
+            indice_salud = resultado_salud['indice_salud']
+            error_salud = None
+
+        except (ValueError, TypeError, ZeroDivisionError) as error:
+            indice_salud = None
+            error_salud = str(error)
+
+        # Determinar la prioridad y su motivo.
+        if severidad == 'CRITICA' or (
+            indice_salud is not None and indice_salud < 40
+        ):
+            prioridad = 'URGENTE'
+
+            if severidad == 'CRITICA':
+                motivo = 'El equipo presenta una falla crítica.'
+            else:
+                motivo = 'El equipo tiene un índice de salud crítico.'
+
+        elif severidad == 'GRAVE' or (
+            indice_salud is not None and indice_salud < 70
+        ):
+            prioridad = 'ALTA'
+
+            if severidad == 'GRAVE':
+                motivo = 'El equipo presenta una falla grave.'
+            else:
+                motivo = 'El equipo tiene un índice de salud en vigilancia.'
+
+        elif severidad == 'LEVE' or (
+            orden.origen == OrdenMantenimiento.Origen.ALERTA
+        ):
+            prioridad = 'MEDIA'
+
+            if severidad == 'LEVE':
+                motivo = 'El equipo presenta una falla leve.'
+            else:
+                motivo = 'La orden fue generada por una alerta del sistema.'
+
+        elif error_salud is not None:
+            prioridad = 'BAJA'
+            motivo = (
+                'Mantenimiento sin condiciones de mayor riesgo. '
+                'No fue posible calcular el índice de salud: '
+                f'{error_salud}'
+            )
+
+        else:
+            prioridad = 'BAJA'
+            motivo = (
+                'Mantenimiento programado sin condiciones '
+                'de mayor riesgo.'
+            )
+
+        resultados.append({
+            'orden_id': orden.id,
+            'equipo': orden.equipo.codigo_inventario,
+            'origen': orden.origen,
+            'estado': orden.estado,
+            'fecha_generacion': orden.fecha_generacion,
+            'severidad': severidad,
+            'indice_salud': indice_salud,
+            'prioridad': prioridad,
+            'motivo': motivo,
+        })
+
+    # Ordenar por prioridad y luego por antigüedad.
+    resultados.sort(
+        key=lambda item: (
+            niveles_prioridad[item['prioridad']],
+            item['fecha_generacion'],
+            item['orden_id']
+        )
+    )
+
+    return resultados
