@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { Api } from '../../core/services/api';
 import { Equipo } from '../../models/equipo.model';
 import { TipoEquipo } from '../../models/tipo-equipo.model';
+import { PerfilPuesto } from '../../models/perfil-puesto.model';
 import {
   Core,
   ResultadoSalud,
@@ -21,6 +22,7 @@ export class Equipos implements OnInit {
 
   equipos: Equipo[] = [];
   tipos: TipoEquipo[] = [];
+  perfiles: PerfilPuesto[] = [];
   resultadosSalud: Record<number, ResultadoSalud> = {};
   saludCargando: Record<number, boolean> = {};
   saludError: Record<number, string> = {};
@@ -28,13 +30,8 @@ export class Equipos implements OnInit {
   recomendaciones: RecomendacionEquipo[] = [];
   recomendacionesCargando = false;
   recomendacionesError = '';
+  perfilesError = '';
   perfilSeleccionado: number | null = null;
-
-perfiles = [
-  { id: 1, nombre: 'Administrador TI' },
-  { id: 2, nombre: 'Técnico de soporte' },
-  { id: 3, nombre: 'Desarrollador' }
-];
 
   codigo_inventario = '';
   tipo_equipo: number | null = null;
@@ -42,7 +39,6 @@ perfiles = [
   modelo = '';
   fecha_adquisicion = '';
   costo_adquisicion = 0;
-  estado = 'Activo';
   ram_gb = 8;
   almacenamiento_gb = 256;
   tipo_almacenamiento = 'SSD';
@@ -51,8 +47,6 @@ perfiles = [
   contiene_datos = false;
 
   equipoSeleccionado: number | null = null;
-
-  estados = ['Activo', 'En mantenimiento', 'Baja solicitada', 'Dado de baja'];
 
   cargando = false;
   errorMessage = '';
@@ -67,12 +61,27 @@ perfiles = [
   ngOnInit(): void {
     this.obtenerTipos();
     this.obtenerEquipos();
+    this.obtenerPerfiles();
   }
 
   obtenerTipos(): void {
     this.api.getAll<TipoEquipo[]>('tipos-equipo').subscribe({
       next: data => {
         this.tipos = data;
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  obtenerPerfiles(): void {
+    this.api.getAll<PerfilPuesto[]>('perfiles-puesto').subscribe({
+      next: data => {
+        this.perfiles = data;
+        this.perfilesError = '';
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.perfilesError = 'No se pudieron cargar los perfiles de puesto.';
         this.cdr.detectChanges();
       }
     });
@@ -172,7 +181,6 @@ perfiles = [
       modelo: this.modelo.trim(),
       fecha_adquisicion: this.fecha_adquisicion,
       costo_adquisicion: this.costo_adquisicion,
-      estado: this.estado,
       ram_gb: this.ram_gb,
       almacenamiento_gb: this.almacenamiento_gb,
       tipo_almacenamiento: this.tipo_almacenamiento,
@@ -219,7 +227,6 @@ perfiles = [
     this.modelo = equipo.modelo;
     this.fecha_adquisicion = equipo.fecha_adquisicion;
     this.costo_adquisicion = Number(equipo.costo_adquisicion);
-    this.estado = equipo.estado;
     this.ram_gb = equipo.ram_gb;
     this.almacenamiento_gb = equipo.almacenamiento_gb;
     this.tipo_almacenamiento = equipo.tipo_almacenamiento;
@@ -240,12 +247,38 @@ perfiles = [
         this.successMessage = 'Equipo eliminado correctamente.';
         this.obtenerEquipos();
       },
-      error: () => {
-        this.errorMessage = 'No se pudo eliminar. El equipo puede tener asignaciones asociadas.';
+      error: error => {
+        this.errorMessage = this.mensajeErrorBackend(
+          error,
+          'No se pudo eliminar el equipo.'
+        );
         this.cargando = false;
         this.cdr.detectChanges();
       }
     });
+  }
+
+  private mensajeErrorBackend(error: any, fallback: string): string {
+    const respuesta = error?.error;
+    if (typeof respuesta === 'string' && respuesta.trim()) {
+      return respuesta;
+    }
+
+    if (respuesta && typeof respuesta === 'object') {
+      const mensaje = respuesta.error || respuesta.detail || respuesta.mensaje;
+      if (typeof mensaje === 'string' && mensaje.trim()) {
+        return mensaje;
+      }
+
+      const detalle = Object.values(respuesta)
+        .flatMap(valor => Array.isArray(valor) ? valor : [valor])
+        .find(valor => typeof valor === 'string' && valor.trim());
+      if (typeof detalle === 'string') {
+        return detalle;
+      }
+    }
+
+    return fallback;
   }
 
   nombreTipo(id: number): string {
@@ -259,7 +292,6 @@ perfiles = [
     this.modelo = '';
     this.fecha_adquisicion = '';
     this.costo_adquisicion = 0;
-    this.estado = 'Activo';
     this.ram_gb = 8;
     this.almacenamiento_gb = 256;
     this.tipo_almacenamiento = 'SSD';

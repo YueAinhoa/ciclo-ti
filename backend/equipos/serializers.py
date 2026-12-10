@@ -9,6 +9,24 @@ class TipoEquipoSerializer(serializers.ModelSerializer):
 
 
 class EquipoSerializer(serializers.ModelSerializer):
+    estado = serializers.ChoiceField(
+        choices=Equipo.Estado.choices,
+        read_only=True
+    )
+
+    def validate(self, attrs):
+        if (
+            self.instance is not None
+            and 'estado' in self.initial_data
+            and self.initial_data['estado'] != self.instance.estado
+        ):
+            raise serializers.ValidationError({
+                'estado': (
+                    'El estado solo puede cambiarse mediante el flujo '
+                    'correspondiente.'
+                )
+            })
+        return attrs
 
     def validate_codigo_inventario(self, value):
         import re
@@ -54,7 +72,14 @@ class EquipoSerializer(serializers.ModelSerializer):
 class AsignacionSerializer(serializers.ModelSerializer):
 
     def validate(self, data):
-        equipo = data.get('equipo')
+        equipo = data.get(
+            'equipo',
+            getattr(self.instance, 'equipo', None)
+        )
+        colaborador = data.get(
+            'colaborador',
+            getattr(self.instance, 'colaborador', None)
+        )
 
         fecha_inicio = data.get(
             'fecha_inicio',
@@ -71,31 +96,76 @@ class AsignacionSerializer(serializers.ModelSerializer):
             getattr(self.instance, 'vigente', True)
         )
 
-        # Validar que el equipo esté activo
-        if equipo and equipo.estado != 'Activo':
+        if self.instance:
+            if vigente != self.instance.vigente:
+                message = (
+                    'No se puede reactivar una asignación finalizada '
+                    'mediante una edición ordinaria.'
+                    if not self.instance.vigente and vigente
+                    else 'El estado de la asignación no se puede cambiar '
+                    'mediante una edición ordinaria.'
+                )
+                raise serializers.ValidationError({'vigente': message})
+
+            if fecha_fin != self.instance.fecha_fin:
+                raise serializers.ValidationError({
+                    'fecha_fin': (
+                        'La fecha de finalización no se puede cambiar '
+                        'mediante una edición ordinaria.'
+                    )
+                })
+        elif not vigente or fecha_fin is not None:
+            raise serializers.ValidationError({
+                'vigente': 'Las nuevas asignaciones deben registrarse vigentes.'
+            })
+
+        if colaborador and (
+            not colaborador.is_active
+            or colaborador.rol.nombre != 'Colaborador'
+        ):
+            raise serializers.ValidationError({
+                'colaborador': (
+                    'El colaborador debe estar activo y tener el rol '
+                    'Colaborador.'
+                )
+            })
+
+        equipo_activo = equipo and equipo.estado == Equipo.Estado.ACTIVO
+        es_equipo_historico_actual = (
+            self.instance is not None
+            and not self.instance.vigente
+            and equipo is not None
+            and equipo.pk == self.instance.equipo_id
+        )
+        if not equipo_activo and not es_equipo_historico_actual:
             raise serializers.ValidationError({
                 'equipo': 'Solo se pueden asignar equipos en estado Activo.'
             })
 
-        # Evitar dos asignaciones vigentes para el mismo equipo
-        if equipo and vigente:
-            asignaciones_existentes = Asignacion.objects.filter(
-                equipo=equipo,
-                vigente=True
-            )
-
-            # Excluir la asignación actual cuando se está editando
+        if vigente:
+            asignaciones_existentes = Asignacion.objects.filter(vigente=True)
             if self.instance:
                 asignaciones_existentes = asignaciones_existentes.exclude(
                     pk=self.instance.pk
                 )
 
-            if asignaciones_existentes.exists():
+            if equipo and asignaciones_existentes.filter(equipo=equipo).exists():
                 raise serializers.ValidationError({
                     'equipo': 'Este equipo ya tiene una asignación vigente.'
                 })
 
-        # Validar fechas
+            if (
+                colaborador
+                and asignaciones_existentes.filter(
+                    colaborador=colaborador
+                ).exists()
+            ):
+                raise serializers.ValidationError({
+                    'colaborador': (
+                        'Este colaborador ya tiene una asignación vigente.'
+                    )
+                })
+
         if fecha_inicio and fecha_fin and fecha_fin < fecha_inicio:
             raise serializers.ValidationError({
                 'fecha_fin': 'La fecha de fin no puede ser anterior a la fecha de inicio.'
@@ -106,3 +176,4 @@ class AsignacionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Asignacion
         fields = '__all__'
+        validators = []

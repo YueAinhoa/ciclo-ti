@@ -43,6 +43,10 @@ export class Api {
     return this.http.patch<T>(`${this.baseUrl}${endpoint}/${id}/`, data);
   }
 
+  patch<T>(endpoint: string, data: any): Observable<T> {
+    return this.http.patch<T>(`${this.baseUrl}${endpoint}/`, data);
+  }
+
   // Eliminar un registro
   delete(endpoint: string, id: number): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}${endpoint}/${id}/`);

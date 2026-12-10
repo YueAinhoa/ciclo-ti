@@ -1,6 +1,7 @@
 
 import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { forkJoin } from 'rxjs';
 
 import { Api } from '../../core/services/api';
 import { Asignacion } from '../../models/asignacion.model';
@@ -62,8 +63,8 @@ export class Asignaciones implements OnInit {
     });
   }
 
-  cargarColaboradores(): void {
-    this.colaborador = null;
+  cargarColaboradores(colaboradorActual?: Usuario): void {
+    this.colaborador = colaboradorActual?.id ?? null;
     this.colaboradores = [];
 
     if (!this.areaSeleccionada) {
@@ -75,9 +76,24 @@ export class Asignaciones implements OnInit {
       area: String(this.areaSeleccionada)
     }).subscribe({
       next: data => {
-        this.colaboradores = data.filter(
-          usuario => usuario.is_active && this.rolesEsColaborador(usuario.rol)
+        const disponibles = data.filter(usuario =>
+          usuario.is_active
+          && this.rolesEsColaborador(usuario.rol)
+          && !this.asignaciones.some(asignacion =>
+            asignacion.vigente
+            && asignacion.colaborador === usuario.id
+            && asignacion.id !== this.asignacionSeleccionada
+          )
         );
+        this.colaboradores = disponibles;
+        if (
+          colaboradorActual
+          && !this.colaboradores.some(
+            usuario => usuario.id === colaboradorActual.id
+          )
+        ) {
+          this.colaboradores = [colaboradorActual, ...this.colaboradores];
+        }
         this.cdr.detectChanges();
       },
       error: () => {
@@ -104,8 +120,12 @@ export class Asignaciones implements OnInit {
     });
   }
 
-  cargarEquiposDisponibles(): void {
-    this.equipo = null;
+  cargarEquiposDisponibles(equipoActual?: Equipo): void {
+    const equipoActualDelTipo = equipoActual
+      && equipoActual.tipo_equipo === this.tipoSeleccionado
+      ? equipoActual
+      : undefined;
+    this.equipo = equipoActualDelTipo?.id ?? null;
     this.equipos = [];
 
     if (!this.tipoSeleccionado) {
@@ -113,12 +133,25 @@ export class Asignaciones implements OnInit {
       return;
     }
 
-    this.api.getFiltered<Equipo[]>('equipos', {
+    const filtros: Record<string, string> = {
       tipo: String(this.tipoSeleccionado),
       disponibles: 'true'
+    };
+    if (this.asignacionSeleccionada !== null) {
+      filtros['asignacion_id'] = String(this.asignacionSeleccionada);
+    }
+
+    this.api.getFiltered<Equipo[]>('equipos', {
+      ...filtros
     }).subscribe({
       next: data => {
         this.equipos = data;
+        if (
+          equipoActualDelTipo
+          && !this.equipos.some(item => item.id === equipoActualDelTipo.id)
+        ) {
+          this.equipos = [equipoActualDelTipo, ...this.equipos];
+        }
         this.cdr.detectChanges();
       },
       error: () => {
@@ -155,12 +188,54 @@ export class Asignaciones implements OnInit {
       return;
     }
 
+    const colaboradorSeleccionado = this.colaboradores.find(
+      usuario => usuario.id === this.colaborador
+    );
+    if (
+      !colaboradorSeleccionado
+      || !colaboradorSeleccionado.is_active
+      || !this.rolesEsColaborador(colaboradorSeleccionado.rol)
+    ) {
+      this.errorMessage = 'Selecciona un colaborador activo con el rol Colaborador.';
+      return;
+    }
+
+    const asignacionEnEdicion = this.asignaciones.find(
+      asignacion => asignacion.id === this.asignacionSeleccionada
+    );
+    const equipoSeleccionado = this.equipos.find(
+      item => item.id === this.equipo
+    );
+    const conservaEquipoHistorico = Boolean(
+      asignacionEnEdicion
+      && !asignacionEnEdicion.vigente
+      && asignacionEnEdicion.equipo === this.equipo
+    );
+    if (
+      !equipoSeleccionado
+      || (
+        equipoSeleccionado.estado !== 'Activo'
+        && !conservaEquipoHistorico
+      )
+    ) {
+      this.errorMessage = 'Selecciona un equipo activo.';
+      return;
+    }
+
+    const colaboradorOcupado = this.asignaciones.some(
+      asignacion => asignacion.vigente
+        && asignacion.colaborador === this.colaborador
+        && asignacion.id !== this.asignacionSeleccionada
+    );
+    if (colaboradorOcupado) {
+      this.errorMessage = 'Este colaborador ya tiene una asignación vigente.';
+      return;
+    }
+
     const datos = {
       colaborador: this.colaborador,
       equipo: this.equipo,
-      fecha_inicio: this.fecha_inicio,
-      fecha_fin: null,
-      vigente: true
+      fecha_inicio: this.fecha_inicio
     };
 
     this.cargando = true;
@@ -185,7 +260,7 @@ export class Asignaciones implements OnInit {
       error: error => {
         this.cargando = false;
         this.errorMessage = error.status === 400
-          ? 'No se pudo guardar. Verifica que el equipo esté activo y no tenga otra asignación vigente.'
+          ? 'No se pudo guardar. Verifica que el colaborador esté activo y disponible, y que el equipo esté activo.'
           : 'Ocurrió un error al guardar la asignación.';
         this.cdr.detectChanges();
       }
@@ -193,13 +268,34 @@ export class Asignaciones implements OnInit {
   }
 
   editarAsignacion(asignacion: Asignacion): void {
-    this.asignacionSeleccionada = asignacion.id;
-    this.colaborador = asignacion.colaborador;
-    this.equipo = asignacion.equipo;
-    this.fecha_inicio = asignacion.fecha_inicio;
-
     this.errorMessage = '';
     this.successMessage = '';
+
+    forkJoin({
+      colaborador: this.api.getById<Usuario>(
+        'usuarios',
+        asignacion.colaborador
+      ),
+      equipo: this.api.getById<Equipo>('equipos', asignacion.equipo),
+      roles: this.api.getAll<{ id: number; nombre: string }[]>('roles')
+    }).subscribe({
+      next: ({ colaborador, equipo, roles }) => {
+        this.roles = roles;
+        this.asignacionSeleccionada = asignacion.id;
+        this.areaSeleccionada = colaborador.area;
+        this.tipoSeleccionado = equipo.tipo_equipo;
+        this.fecha_inicio = asignacion.fecha_inicio;
+        this.cargarColaboradores(colaborador);
+        this.cargarEquiposDisponibles(equipo);
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.errorMessage = (
+          'No se pudieron cargar los datos actuales de la asignación.'
+        );
+        this.cdr.detectChanges();
+      }
+    });
   }
 
   eliminarAsignacion(id: number): void {

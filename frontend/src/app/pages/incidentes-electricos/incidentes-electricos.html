@@ -1,0 +1,101 @@
+<div class="pagina-operativa">
+  <div class="encabezado">
+    <h1>Incidentes eléctricos</h1>
+    <p>Consulta y registra incidentes asociados a equipos tecnológicos.</p>
+  </div>
+
+  <section class="formulario-contenedor">
+    <div class="titulo-seccion">
+      <h2>Registrar incidente eléctrico</h2>
+      <p>No se pueden registrar incidentes para equipos dados de baja.</p>
+    </div>
+
+    <form (ngSubmit)="registrarIncidente()" #formularioIncidente="ngForm">
+      <div class="campos-formulario">
+        <div class="campo">
+          <label for="equipo-incidente">Equipo</label>
+          <select
+            id="equipo-incidente"
+            name="equipo_id"
+            [(ngModel)]="nuevoIncidente.equipo_id"
+            required
+          >
+            <option [ngValue]="0" disabled>Selecciona un equipo</option>
+            <option *ngFor="let equipo of equiposElegibles" [ngValue]="equipo.id">
+              {{ equipo.codigo_inventario }} - {{ equipo.marca }} {{ equipo.modelo }}
+            </option>
+          </select>
+        </div>
+
+        <div class="campo">
+          <label for="fecha-incidente">Fecha del incidente</label>
+          <input
+            id="fecha-incidente"
+            name="fecha_incidente"
+            type="date"
+            [(ngModel)]="nuevoIncidente.fecha_incidente"
+            required
+          >
+        </div>
+
+        <div class="campo campo-completo">
+          <label for="descripcion-incidente">Descripción</label>
+          <textarea
+            id="descripcion-incidente"
+            name="descripcion"
+            rows="4"
+            [(ngModel)]="nuevoIncidente.descripcion"
+            required
+          ></textarea>
+        </div>
+      </div>
+
+      <div class="acciones-formulario">
+        <button
+          type="submit"
+          [disabled]="guardando || !formularioIncidente.valid || equiposElegibles.length === 0"
+        >
+          {{ guardando ? 'Registrando...' : 'Registrar incidente' }}
+        </button>
+      </div>
+    </form>
+
+    <div *ngIf="mensaje" class="mensaje" [ngClass]="tipoMensaje">
+      {{ mensaje }}
+    </div>
+  </section>
+
+  <section class="listado-contenedor">
+    <div class="titulo-seccion">
+      <h2>Incidentes registrados</h2>
+      <p>Los incidentes se asocian al equipo y no se editan ni eliminan desde la aplicación.</p>
+    </div>
+
+    <div class="tabla-contenedor">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Equipo</th>
+            <th>Fecha</th>
+            <th>Descripción</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let incidente of incidentes">
+            <td>#{{ incidente.id }}</td>
+            <td>{{ codigoEquipo(incidente.equipo_id) }}</td>
+            <td>{{ incidente.fecha_incidente | date:'dd/MM/yyyy' }}</td>
+            <td>{{ incidente.descripcion }}</td>
+          </tr>
+          <tr *ngIf="!cargandoIncidentes && incidentes.length === 0">
+            <td colspan="4" class="sin-registros">No hay incidentes registrados.</td>
+          </tr>
+          <tr *ngIf="cargandoIncidentes">
+            <td colspan="4" class="sin-registros">Cargando incidentes...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

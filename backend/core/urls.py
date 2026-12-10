@@ -1,4 +1,5 @@
 from django.urls import path
+from rest_framework.routers import DefaultRouter
 
 from .views import (
     SaludEquipoAPIView,
@@ -11,14 +12,21 @@ from .views import (
     IncidentesElectricosAPIView,
     IniciarDiagnosticoOrdenAPIView,
     RepuestosOrdenAPIView,
+    RepuestoViewSet,
     DictamenOrdenAPIView,
+    DictamenesHistorialAPIView,
     SolicitudesBajaAPIView,
     ResolverSolicitudBajaAPIView,
     SolicitudesCambioEquipoAPIView,
     ResolverSolicitudCambioEquipoAPIView,
     HistorialEquipoAPIView,
 )
+
+router = DefaultRouter()
+router.register('repuestos', RepuestoViewSet, basename='repuesto')
+
 urlpatterns = [
+    *router.urls,
     path(
         'salud/<int:equipo_id>/',
         SaludEquipoAPIView.as_view(),
@@ -63,6 +71,11 @@ urlpatterns = [
     'repuestos-orden/',
     RepuestosOrdenAPIView.as_view(),
     name='repuestos-orden'
+    ),
+    path(
+    'dictamenes/',
+    DictamenesHistorialAPIView.as_view(),
+    name='core-dictamenes-historial'
     ),
     path(
     'ordenes/<int:orden_id>/dictamen/',

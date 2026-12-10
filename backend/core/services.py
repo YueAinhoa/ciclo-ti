@@ -12,7 +12,10 @@ from .models import (
     IncidenteElectrico,
     RepuestoOrden,
     Dictamen,
+    RevisionDictamen,
     HistorialEquipo,
+    SolicitudBaja,
+    SolicitudCambioEquipo,
 )
 
 def restar_un_anio(fecha):
@@ -400,6 +403,96 @@ def calcular_decision_sistema(orden):
 
     # Regla 3: si no se cumplen las anteriores, recomendar reparar.
     return Dictamen.Decision.REPARAR
+
+
+def revisar_dictamen(orden_id, decision_tecnico, observacion, usuario):
+    with transaction.atomic():
+        orden = OrdenMantenimiento.objects.select_for_update().get(
+            pk=orden_id
+        )
+
+        if orden.estado != OrdenMantenimiento.Estado.EN_DIAGNOSTICO:
+            raise ValueError(
+                'Solo se pueden revisar dictámenes de órdenes en diagnóstico.'
+            )
+
+        dictamen = Dictamen.objects.select_for_update().get(orden=orden)
+
+        tiene_solicitud_rechazada = (
+            SolicitudBaja.objects.filter(
+                orden=orden,
+                estado=SolicitudBaja.Estado.RECHAZADA
+            ).exists()
+            or SolicitudCambioEquipo.objects.filter(
+                orden=orden,
+                estado=SolicitudCambioEquipo.Estado.RECHAZADA
+            ).exists()
+        )
+
+        if not tiene_solicitud_rechazada:
+            raise ValueError(
+                'El dictamen solo puede revisarse después del rechazo '
+                'de una solicitud vinculada.'
+            )
+
+        tiene_solicitud_pendiente = (
+            SolicitudBaja.objects.filter(
+                orden=orden,
+                estado=SolicitudBaja.Estado.PENDIENTE
+            ).exists()
+            or SolicitudCambioEquipo.objects.filter(
+                orden=orden,
+                estado=SolicitudCambioEquipo.Estado.PENDIENTE
+            ).exists()
+        )
+
+        if tiene_solicitud_pendiente:
+            raise ValueError(
+                'No se puede revisar el dictamen mientras haya '
+                'una solicitud pendiente.'
+            )
+
+        RevisionDictamen.objects.get_or_create(
+            dictamen=dictamen,
+            version=dictamen.version,
+            defaults={
+                'decision_sistema': dictamen.decision_sistema,
+                'decision_tecnico': dictamen.decision_tecnico,
+                'observacion': dictamen.observacion,
+                'fecha_emision': dictamen.fecha_emision,
+            }
+        )
+
+        decision_sistema = calcular_decision_sistema(orden)
+        fecha_emision = timezone.now()
+        nueva_version = dictamen.version + 1
+
+        dictamen.decision_sistema = decision_sistema
+        dictamen.decision_tecnico = decision_tecnico
+        dictamen.observacion = observacion
+        dictamen.fecha_emision = fecha_emision
+        dictamen.version = nueva_version
+        dictamen.save(update_fields=[
+            'decision_sistema',
+            'decision_tecnico',
+            'observacion',
+            'fecha_emision',
+            'version',
+        ])
+
+        RevisionDictamen.objects.create(
+            dictamen=dictamen,
+            version=nueva_version,
+            decision_sistema=decision_sistema,
+            decision_tecnico=decision_tecnico,
+            observacion=observacion,
+            fecha_emision=fecha_emision,
+            usuario=usuario,
+        )
+
+        return dictamen
+
+
 def generar_orden_mantenimiento(equipo, origen, descripcion=''):
     """
     Genera una orden de mantenimiento para un equipo.

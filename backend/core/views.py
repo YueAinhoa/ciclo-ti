@@ -1,10 +1,16 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework import status
-from .models import Dictamen, OrdenMantenimiento, Falla, IncidenteElectrico
+from rest_framework import status, viewsets
+from .models import (
+    Dictamen,
+    OrdenMantenimiento,
+    Falla,
+    IncidenteElectrico,
+    Repuesto,
+)
 from .services import generar_orden_mantenimiento
 from usuarios.models import Usuario
-from django.db import transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 from .services import asignar_tecnico_orden
 from .serializers import (
@@ -14,7 +20,10 @@ from .serializers import (
     ResultadoSaludSerializer,
     RecomendacionEquipoSerializer,
     DictamenSerializer,
+    DictamenHistorialSerializer,
+    RevisarDictamenSerializer,
     IncidenteElectricoSerializer,
+    RepuestoSerializer,
     SolicitudBajaSerializer,
     SolicitudCambioEquipoSerializer
 )
@@ -27,7 +36,8 @@ from .services import (
     recomendar_equipos,
     priorizar_ordenes_mantenimiento,
     iniciar_diagnostico_orden,
-    finalizar_reparacion
+    finalizar_reparacion,
+    revisar_dictamen
 )
 
 from .serializers import (
@@ -41,10 +51,27 @@ from .models import (
     Falla,
     IncidenteElectrico,
     RepuestoOrden,
+    RevisionDictamen,
     HistorialEquipo,
     SolicitudBaja,
     SolicitudCambioEquipo
 )
+
+
+def _is_expected_unique_violation(error, constraint_name, sqlite_columns):
+    cause = error.__cause__
+    diagnostic = getattr(cause, 'diag', None)
+    actual_constraint = getattr(diagnostic, 'constraint_name', None)
+    if actual_constraint is not None:
+        return actual_constraint == constraint_name
+
+    return (
+        connection.vendor == 'sqlite'
+        and str(cause) == (
+            f'UNIQUE constraint failed: {", ".join(sqlite_columns)}'
+        )
+    )
+
 
 class SaludEquipoAPIView(APIView):
     permission_classes = [IsAdministradorTI]
@@ -354,6 +381,18 @@ class RepuestosOrdenAPIView(APIView):
             serializer.errors,
             status=status.HTTP_400_BAD_REQUEST
         )
+
+
+class RepuestoViewSet(viewsets.ModelViewSet):
+    queryset = Repuesto.objects.all()
+    serializer_class = RepuestoSerializer
+    permission_classes = [IsAdministradorTI]
+
+    def perform_destroy(self, instance):
+        instance.activo = False
+        instance.save(update_fields=['activo'])
+
+
 class DictamenOrdenAPIView(APIView):
     permission_classes = [IsAdministradorTI]
 
@@ -395,16 +434,28 @@ class DictamenOrdenAPIView(APIView):
             datos = request.data.copy()
             datos.pop('decision_sistema', None)
             datos.pop('orden_id', None)
+            datos['orden_id'] = orden.id
 
             serializer = DictamenSerializer(data=datos)
 
             if serializer.is_valid():
                 decision_sistema = calcular_decision_sistema(orden)
 
-                dictamen = serializer.save(
-                    orden=orden,
-                    decision_sistema=decision_sistema
-                )
+                with transaction.atomic():
+                    dictamen = serializer.save(
+                        orden=orden,
+                        decision_sistema=decision_sistema
+                    )
+
+                    RevisionDictamen.objects.create(
+                        dictamen=dictamen,
+                        version=dictamen.version,
+                        decision_sistema=dictamen.decision_sistema,
+                        decision_tecnico=dictamen.decision_tecnico,
+                        observacion=dictamen.observacion,
+                        fecha_emision=dictamen.fecha_emision,
+                        usuario=request.user,
+                    )
 
                 return Response(
                     DictamenSerializer(dictamen).data,
@@ -421,6 +472,64 @@ class DictamenOrdenAPIView(APIView):
                 {'error': 'La orden no existe.'},
                 status=status.HTTP_404_NOT_FOUND
             )
+
+    def patch(self, request, orden_id):
+        datos = {
+            campo: request.data[campo]
+            for campo in ('decision_tecnico', 'observacion')
+            if campo in request.data
+        }
+        serializer = RevisarDictamenSerializer(data=datos)
+
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            dictamen = revisar_dictamen(
+                orden_id=orden_id,
+                decision_tecnico=serializer.validated_data[
+                    'decision_tecnico'
+                ],
+                observacion=serializer.validated_data['observacion'],
+                usuario=request.user,
+            )
+
+            return Response(DictamenSerializer(dictamen).data)
+
+        except OrdenMantenimiento.DoesNotExist:
+            return Response(
+                {'error': 'La orden no existe.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        except Dictamen.DoesNotExist:
+            return Response(
+                {'error': 'La orden todavía no tiene un dictamen.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        except ValueError as error:
+            return Response(
+                {'error': str(error)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+
+class DictamenesHistorialAPIView(APIView):
+    permission_classes = [IsAdministradorTI]
+
+    def get(self, request):
+        dictamenes = (
+            Dictamen.objects
+            .select_related('orden__equipo')
+            .prefetch_related('revisiones')
+        )
+        serializer = DictamenHistorialSerializer(dictamenes, many=True)
+        return Response(serializer.data)
+
 
 class FinalizarReparacionAPIView(APIView):
     permission_classes = [IsAdministradorTI]
@@ -534,26 +643,49 @@ class SolicitudesBajaAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        if SolicitudBaja.objects.filter(orden=orden).exists():
+        if SolicitudBaja.objects.filter(
+            orden=orden,
+            estado=SolicitudBaja.Estado.PENDIENTE
+        ).exists():
             return Response(
-                {'error': 'Esta orden ya tiene una solicitud de baja.'},
+                {'error': 'Ya existe una solicitud de baja pendiente para esta orden.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        with transaction.atomic():
-            solicitud = serializer.save()
+        es_reintento = SolicitudBaja.objects.filter(
+            orden=orden,
+            estado=SolicitudBaja.Estado.RECHAZADA
+        ).exists()
 
-            equipo = orden.equipo
-            estado_anterior = equipo.estado
-            equipo.estado = Equipo.Estado.BAJA_SOLICITADA
-            equipo.save(update_fields=['estado'])
+        try:
+            with transaction.atomic():
+                solicitud = serializer.save()
 
-            HistorialEquipo.objects.create(
-                equipo=equipo,
-                usuario=request.user,
-                estado_anterior=estado_anterior,
-                estado_nuevo=equipo.estado,
-                observacion=f'Solicitud de baja creada. Orden #{orden.id}.'
+                if not es_reintento:
+                    equipo = orden.equipo
+                    estado_anterior = equipo.estado
+                    equipo.estado = Equipo.Estado.BAJA_SOLICITADA
+                    equipo.save(update_fields=['estado'])
+
+                    HistorialEquipo.objects.create(
+                        equipo=equipo,
+                        usuario=request.user,
+                        estado_anterior=estado_anterior,
+                        estado_nuevo=equipo.estado,
+                        observacion=(
+                            f'Solicitud de baja creada. Orden #{orden.id}.'
+                        )
+                    )
+        except IntegrityError as error:
+            if not _is_expected_unique_violation(
+                error,
+                'uniq_baja_pending_orden',
+                ('core_solicitudbaja.orden_id',)
+            ):
+                raise
+            return Response(
+                {'error': 'Ya existe una solicitud de baja pendiente para esta orden.'},
+                status=status.HTTP_400_BAD_REQUEST
             )
 
         return Response(
@@ -563,9 +695,10 @@ class SolicitudesBajaAPIView(APIView):
 class ResolverSolicitudBajaAPIView(APIView):
     permission_classes = [IsAdministradorTI]
 
+    @transaction.atomic
     def post(self, request, solicitud_id):
         try:
-            solicitud = SolicitudBaja.objects.select_related(
+            solicitud = SolicitudBaja.objects.select_for_update().select_related(
                 'orden__equipo'
             ).get(pk=solicitud_id)
 
@@ -636,6 +769,13 @@ class ResolverSolicitudBajaAPIView(APIView):
                 solicitud.save()
 
                 if decision == SolicitudBaja.Estado.APROBADA:
+                    Asignacion.objects.filter(
+                        equipo=equipo,
+                        vigente=True
+                    ).update(
+                        vigente=False,
+                        fecha_fin=timezone.localdate()
+                    )
                     equipo.estado = Equipo.Estado.DADO_DE_BAJA
                     orden.estado = OrdenMantenimiento.Estado.CERRADA
                     orden.fecha_cierre = timezone.now()
@@ -782,6 +922,33 @@ class SolicitudesCambioEquipoAPIView(APIView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
+        solicitudes_pendientes = SolicitudCambioEquipo.objects.filter(
+            estado=SolicitudCambioEquipo.Estado.PENDIENTE
+        )
+        if orden is not None:
+            solicitudes_pendientes = solicitudes_pendientes.filter(
+                orden=orden
+            )
+            mensaje_duplicado = (
+                'Ya existe una solicitud de cambio pendiente para esta orden.'
+            )
+        else:
+            solicitudes_pendientes = solicitudes_pendientes.filter(
+                orden__isnull=True,
+                solicitante=solicitante,
+                equipo_actual=equipo_actual
+            )
+            mensaje_duplicado = (
+                'Ya existe una solicitud de cambio pendiente para este '
+                'solicitante y equipo actual.'
+            )
+
+        if solicitudes_pendientes.exists():
+            return Response(
+                {'error': mensaje_duplicado},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         equipo_seleccionado = datos_validados.get(
             'equipo_seleccionado'
         )
@@ -803,10 +970,37 @@ class SolicitudesCambioEquipoAPIView(APIView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
-        solicitud = serializer.save(
-            solicitante=solicitante,
-            estado=SolicitudCambioEquipo.Estado.PENDIENTE
+        constraint_name = (
+            'uniq_cambio_pending_orden'
+            if orden is not None
+            else 'uniq_cambio_indep_pending'
         )
+        sqlite_columns = (
+            ('core_solicitudcambioequipo.orden_id',)
+            if orden is not None
+            else (
+                'core_solicitudcambioequipo.solicitante_id',
+                'core_solicitudcambioequipo.equipo_actual_id'
+            )
+        )
+
+        try:
+            with transaction.atomic():
+                solicitud = serializer.save(
+                    solicitante=solicitante,
+                    estado=SolicitudCambioEquipo.Estado.PENDIENTE
+                )
+        except IntegrityError as error:
+            if not _is_expected_unique_violation(
+                error,
+                constraint_name,
+                sqlite_columns
+            ):
+                raise
+            return Response(
+                {'error': mensaje_duplicado},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         return Response(
             SolicitudCambioEquipoSerializer(solicitud).data,
@@ -1019,6 +1213,18 @@ class ResolverSolicitudCambioEquipoAPIView(APIView):
                     'estado_solicitud': solicitud.estado
                 },
                 status=status.HTTP_200_OK
+            )
+
+        except IntegrityError as error:
+            if not _is_expected_unique_violation(
+                error,
+                'uq_asignacion_vigente_equipo',
+                ('asignaciones.equipo_id',)
+            ):
+                raise
+            return Response(
+                {'error': 'El equipo seleccionado ya tiene una asignación vigente.'},
+                status=status.HTTP_400_BAD_REQUEST
             )
 
         except SolicitudCambioEquipo.DoesNotExist:

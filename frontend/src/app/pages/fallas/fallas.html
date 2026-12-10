@@ -27,6 +27,7 @@
             id="orden"
             name="orden_id"
             [(ngModel)]="nuevaFalla.orden_id"
+            [disabled]="cargandoOrdenes || !ordenesCargadas || ordenes.length === 0"
             required
           >
             <option [ngValue]="0" disabled>
@@ -40,6 +41,11 @@
               Orden #{{ orden.id }} - {{ orden.equipo }}
             </option>
           </select>
+
+          <small *ngIf="cargandoOrdenes">Cargando órdenes en diagnóstico...</small>
+          <small *ngIf="ordenesCargadas && ordenes.length === 0">
+            No hay órdenes en diagnóstico disponibles.
+          </small>
         </div>
 
         <div class="campo">
@@ -84,10 +90,20 @@
 
       </div>
 
+      <div *ngIf="errorCargaOrdenes" class="mensaje error">
+        No se pueden registrar fallas hasta cargar las órdenes: {{ errorCargaOrdenes }}
+      </div>
+
       <div class="acciones-formulario">
         <button
           type="submit"
-          [disabled]="cargando || !formulario.valid"
+          [disabled]="
+            cargando ||
+            cargandoOrdenes ||
+            !ordenesCargadas ||
+            ordenes.length === 0 ||
+            !formulario.valid
+          "
         >
           {{ cargando ? 'Registrando...' : 'Registrar falla' }}
         </button>
@@ -114,6 +130,11 @@
     </div>
 
     <div class="tabla-contenedor">
+
+      <p *ngIf="cargandoFallas" class="sin-registros">Cargando fallas...</p>
+      <div *ngIf="errorCargaFallas" class="mensaje error">
+        {{ errorCargaFallas }}
+      </div>
 
       <table>
         <thead>
@@ -145,7 +166,7 @@
             <td>{{ falla.fecha_falla | date:'dd/MM/yyyy' }}</td>
           </tr>
 
-          <tr *ngIf="fallas.length === 0">
+          <tr *ngIf="fallasCargadas && fallas.length === 0">
             <td colspan="5" class="sin-registros">
               No hay fallas registradas.
             </td>

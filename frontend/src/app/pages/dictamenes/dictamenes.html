@@ -1,0 +1,287 @@
+<div class="pagina-operativa">
+  <div class="encabezado">
+    <h1>Dictámenes técnicos</h1>
+    <p>Consulta, emite y revisa dictámenes de órdenes en diagnóstico.</p>
+  </div>
+
+  <section class="listado-contenedor">
+    <div class="titulo-seccion">
+      <h2>Órdenes en diagnóstico</h2>
+      <p>Selecciona una orden para consultar o gestionar su dictamen.</p>
+    </div>
+
+    <div class="tabla-contenedor">
+      <table>
+        <thead>
+          <tr>
+            <th>Orden</th>
+            <th>Equipo</th>
+            <th>Estado del dictamen</th>
+            <th>Acción</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let orden of ordenes">
+            <td>#{{ orden.id }}</td>
+            <td>{{ orden.equipo }}</td>
+            <td>
+              <span *ngIf="erroresConsulta[orden.id]">
+                {{ erroresConsulta[orden.id] }}
+              </span>
+              <span *ngIf="!erroresConsulta[orden.id]">
+                {{ estadoDictamen(orden.id) }}
+              </span>
+            </td>
+            <td>
+              <button
+                type="button"
+                (click)="seleccionarOrden(orden.id)"
+                [disabled]="estadosConsulta[orden.id] === 'cargando'"
+              >
+                {{ ordenSeleccionadaId === orden.id ? 'Seleccionada' : 'Consultar' }}
+              </button>
+            </td>
+          </tr>
+          <tr *ngIf="!cargandoOrdenes && ordenes.length === 0">
+            <td colspan="4" class="sin-registros">
+              No hay órdenes en diagnóstico.
+            </td>
+          </tr>
+          <tr *ngIf="cargandoOrdenes">
+            <td colspan="4" class="sin-registros">Cargando órdenes...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="listado-contenedor">
+    <div class="titulo-seccion">
+      <h2>Historial de dictámenes</h2>
+      <p>
+        Dictámenes emitidos para órdenes en cualquier estado, incluidas las
+        cerradas.
+      </p>
+    </div>
+
+    <div class="tabla-contenedor">
+      <table>
+        <thead>
+          <tr>
+            <th>Orden</th>
+            <th>Equipo</th>
+            <th>Estado de la orden</th>
+            <th>Decisión del sistema</th>
+            <th>Decisión técnica</th>
+            <th>Observación</th>
+            <th>Fecha de emisión</th>
+            <th>Versiones anteriores</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let dictamen of historialDictamenes">
+            <td>#{{ dictamen.orden.id }}</td>
+            <td>{{ dictamen.orden.equipo }}</td>
+            <td>{{ dictamen.orden.estado }}</td>
+            <td>{{ dictamen.decision_sistema }}</td>
+            <td>{{ dictamen.decision_tecnico }}</td>
+            <td>{{ dictamen.observacion }}</td>
+            <td>{{ dictamen.fecha_emision | date:'dd/MM/yyyy HH:mm' }}</td>
+            <td>
+              <details
+                *ngIf="
+                  dictamen.versiones_anteriores.length;
+                  else sinRevisiones
+                "
+              >
+                <summary>{{ dictamen.versiones_anteriores.length }} revisión(es)</summary>
+                <div *ngFor="let revision of dictamen.versiones_anteriores">
+                  <strong>Versión {{ revision.version }}:</strong>
+                  {{ revision.decision_tecnico }} ·
+                  {{ revision.observacion }} ·
+                  {{ revision.fecha_emision | date:'dd/MM/yyyy HH:mm' }}
+                </div>
+              </details>
+              <ng-template #sinRevisiones>Sin revisiones</ng-template>
+            </td>
+          </tr>
+          <tr *ngIf="cargandoHistorial">
+            <td colspan="8" class="sin-registros">Cargando historial...</td>
+          </tr>
+          <tr *ngIf="!cargandoHistorial && errorHistorial">
+            <td colspan="8" class="sin-registros">{{ errorHistorial }}</td>
+          </tr>
+          <tr *ngIf="
+            !cargandoHistorial &&
+            !errorHistorial &&
+            historialDictamenes.length === 0
+          ">
+            <td colspan="8" class="sin-registros">No hay dictámenes registrados.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section *ngIf="ordenSeleccionada as orden" class="formulario-contenedor">
+    <div class="titulo-seccion">
+      <h2>Orden #{{ orden.id }} - {{ orden.equipo }}</h2>
+      <p>El backend calcula exclusivamente la decisión del sistema.</p>
+    </div>
+
+    <div *ngIf="dictamenSeleccionado as dictamen" class="listado-contenedor">
+      <h3>Dictamen actual · versión {{ dictamen.version }}</h3>
+      <p><strong>Decisión del sistema:</strong> {{ dictamen.decision_sistema }}</p>
+      <p><strong>Decisión técnica:</strong> {{ dictamen.decision_tecnico }}</p>
+      <p><strong>Observación:</strong> {{ dictamen.observacion }}</p>
+      <p>
+        <strong>Fecha de emisión:</strong>
+        {{ dictamen.fecha_emision | date:'dd/MM/yyyy HH:mm' }}
+      </p>
+
+      <h3>Versiones anteriores</h3>
+      <div class="tabla-contenedor">
+        <table>
+          <thead>
+            <tr>
+              <th>Versión</th>
+              <th>Decisión del sistema</th>
+              <th>Decisión técnica</th>
+              <th>Observación</th>
+              <th>Fecha</th>
+              <th>Usuario</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let revision of dictamen.versiones_anteriores">
+              <td>{{ revision.version }}</td>
+              <td>{{ revision.decision_sistema }}</td>
+              <td>{{ revision.decision_tecnico }}</td>
+              <td>{{ revision.observacion }}</td>
+              <td>{{ revision.fecha_emision | date:'dd/MM/yyyy HH:mm' }}</td>
+              <td>{{ usuarioRevision(revision.usuario) }}</td>
+            </tr>
+            <tr *ngIf="dictamen.versiones_anteriores.length === 0">
+              <td colspan="6" class="sin-registros">
+                No hay versiones anteriores.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <form
+      *ngIf="estadosConsulta[orden.id] === 'sin-dictamen'"
+      (ngSubmit)="crearDictamen()"
+      #formularioCrear="ngForm"
+    >
+      <div class="titulo-seccion">
+        <h3>Crear dictamen</h3>
+      </div>
+      <div class="campos-formulario">
+        <div class="campo">
+          <label for="decision-crear">Decisión técnica</label>
+          <select
+            id="decision-crear"
+            name="decision_tecnico"
+            [(ngModel)]="decisionTecnica"
+            required
+          >
+            <option *ngFor="let decision of decisiones" [ngValue]="decision.valor">
+              {{ decision.etiqueta }}
+            </option>
+          </select>
+        </div>
+        <div class="campo campo-completo">
+          <label for="observacion-crear">Observación</label>
+          <textarea
+            id="observacion-crear"
+            name="observacion"
+            rows="4"
+            [(ngModel)]="observacion"
+            required
+          ></textarea>
+        </div>
+      </div>
+      <div class="acciones-formulario">
+        <button type="submit" [disabled]="guardando || !formularioCrear.valid">
+          {{ guardando ? 'Creando...' : 'Crear dictamen' }}
+        </button>
+      </div>
+    </form>
+
+    <form
+      *ngIf="dictamenSeleccionado && puedeRevisarSeleccionado"
+      (ngSubmit)="revisarDictamen()"
+      #formularioRevision="ngForm"
+    >
+      <div class="titulo-seccion">
+        <h3>Revisar dictamen</h3>
+        <p>La revisión está habilitada por una solicitud rechazada sin pendientes.</p>
+      </div>
+      <div class="campos-formulario">
+        <div class="campo">
+          <label for="decision-revision">Nueva decisión técnica</label>
+          <select
+            id="decision-revision"
+            name="decision_tecnico_revision"
+            [(ngModel)]="decisionTecnica"
+            required
+          >
+            <option *ngFor="let decision of decisiones" [ngValue]="decision.valor">
+              {{ decision.etiqueta }}
+            </option>
+          </select>
+        </div>
+        <div class="campo campo-completo">
+          <label for="observacion-revision">Nueva observación</label>
+          <textarea
+            id="observacion-revision"
+            name="observacion_revision"
+            rows="4"
+            [(ngModel)]="observacion"
+            required
+          ></textarea>
+        </div>
+      </div>
+      <div class="acciones-formulario">
+        <button
+          type="submit"
+          [disabled]="guardando || !formularioRevision.valid || cargandoSolicitudes"
+        >
+          {{ guardando ? 'Revisando...' : 'Guardar revisión' }}
+        </button>
+      </div>
+    </form>
+
+    <p
+      *ngIf="
+        dictamenSeleccionado &&
+        solicitudesCargadas &&
+        !puedeRevisarSeleccionado
+      "
+    >
+      No se ofrece revisión: debe existir una solicitud vinculada rechazada y no
+      debe haber solicitudes pendientes.
+    </p>
+    <p *ngIf="cargandoSolicitudes">
+      Validando solicitudes vinculadas para determinar si se permite revisar...
+    </p>
+    <p *ngIf="!solicitudesCargadas && !cargandoSolicitudes" class="mensaje error">
+      No se pudo confirmar la elegibilidad para revisar; la acción permanece
+      deshabilitada.
+    </p>
+
+    <p
+      *ngIf="estadosConsulta[orden.id] === 'error'"
+      class="mensaje error"
+    >
+      {{ erroresConsulta[orden.id] }}
+    </p>
+
+    <div *ngIf="mensaje" class="mensaje" [ngClass]="tipoMensaje">
+      {{ mensaje }}
+    </div>
+  </section>
+</div>

@@ -43,17 +43,160 @@ export interface OrdenMantenimiento {
   equipo: string;
   tecnico: number | null;
   origen: string;
-  estado: string;
+  estado: EstadoOrdenMantenimiento;
   descripcion: string;
   fecha_generacion: string;
   fecha_asignacion: string | null;
   fecha_cierre: string | null;
 }
 
+export type EstadoOrdenMantenimiento =
+  | 'GENERADA'
+  | 'ASIGNADA'
+  | 'EN_DIAGNOSTICO'
+  | 'CERRADA';
+
 export interface CrearOrden {
   equipo_id: number;
   origen: string;
   descripcion?: string;
+}
+
+export interface DictamenOrden {
+  id: number;
+  orden_id: number;
+  decision_sistema: string;
+  decision_tecnico: string;
+  observacion: string;
+  fecha_emision: string;
+  version: number;
+}
+
+export type DecisionDictamen =
+  | 'REPARAR'
+  | 'REASIGNAR'
+  | 'SOLICITAR_BAJA';
+
+export interface RevisionDictamen {
+  version: number;
+  decision_sistema: DecisionDictamen;
+  decision_tecnico: DecisionDictamen;
+  observacion: string;
+  fecha_emision: string;
+  usuario: number | null;
+}
+
+export interface DatosDictamen {
+  decision_tecnico: DecisionDictamen;
+  observacion: string;
+}
+
+export interface DictamenOrdenCompleto extends DictamenOrden {
+  decision_sistema: DecisionDictamen;
+  decision_tecnico: DecisionDictamen;
+  versiones_anteriores: RevisionDictamen[];
+}
+
+export interface DictamenHistorial extends DictamenOrdenCompleto {
+  orden: {
+    id: number;
+    equipo: string;
+    estado: EstadoOrdenMantenimiento;
+  };
+}
+
+export type EstadoSolicitudVinculada =
+  | 'PENDIENTE'
+  | 'APROBADA'
+  | 'RECHAZADA';
+
+export interface SolicitudVinculadaDictamen {
+  id: number;
+  orden_id: number | null;
+  estado: EstadoSolicitudVinculada;
+}
+
+export type EstadoSolicitudCambioEquipo =
+  | 'PENDIENTE'
+  | 'APROBADA'
+  | 'RECHAZADA';
+
+export interface SolicitudCambioEquipo {
+  id: number;
+  orden_id: number | null;
+  solicitante_id: number;
+  equipo_actual_id: number;
+  area_destino_id: number | null;
+  perfil_destino_id: number;
+  equipo_seleccionado_id: number | null;
+  motivo: string;
+  estado: EstadoSolicitudCambioEquipo;
+  observacion_admin: string;
+  fecha_solicitud: string;
+  fecha_resolucion: string | null;
+}
+
+export interface CrearSolicitudCambioEquipo {
+  orden_id: number | null;
+  solicitante_id: number;
+  equipo_actual_id: number;
+  area_destino_id: number | null;
+  perfil_destino_id: number;
+  equipo_seleccionado_id: number | null;
+  motivo: string;
+}
+
+export interface ResolverSolicitudCambioEquipo {
+  estado: Exclude<EstadoSolicitudCambioEquipo, 'PENDIENTE'>;
+  observacion_admin: string;
+}
+
+export type EstadoSolicitudBaja =
+  | 'PENDIENTE'
+  | 'APROBADA'
+  | 'RECHAZADA';
+
+export interface SolicitudBaja {
+  id: number;
+  orden_id: number;
+  estado: EstadoSolicitudBaja;
+  motivo: string;
+  observacion_admin: string;
+  fecha_solicitud: string;
+  fecha_resolucion: string | null;
+  metodo_borrado: string;
+  fecha_borrado: string | null;
+  responsable_borrado_id: number | null;
+}
+
+export interface CrearSolicitudBaja {
+  orden_id: number;
+  motivo: string;
+}
+
+export interface ResolverSolicitudBaja {
+  estado: Exclude<EstadoSolicitudBaja, 'PENDIENTE'>;
+  observacion_admin: string;
+  metodo_borrado?: string;
+  fecha_borrado?: string;
+  responsable_borrado_id?: number;
+}
+
+export interface ResultadoResolucionSolicitudBaja {
+  mensaje: string;
+  solicitud_id: number;
+  estado_solicitud: EstadoSolicitudBaja;
+  estado_orden: EstadoOrdenMantenimiento;
+  estado_equipo: string;
+}
+
+export interface ResultadoFinalizacionReparacion {
+  mensaje: string;
+  orden_id: number;
+  estado_orden: EstadoOrdenMantenimiento;
+  estado_equipo: string;
+  ultima_fecha_mantenimiento: string;
+  proxima_fecha_mantenimiento: string;
 }
 
 export interface Falla {
@@ -69,6 +212,47 @@ export interface CrearFalla {
   severidad: string;
   descripcion: string;
   fecha_falla: string;
+}
+
+export interface Repuesto {
+  id: number;
+  nombre: string;
+  descripcion: string;
+  activo: boolean;
+}
+
+export interface CrearRepuesto {
+  nombre: string;
+  descripcion: string;
+}
+
+export interface RepuestoOrden {
+  id: number;
+  orden_id: number;
+  repuesto_id: number;
+  cantidad: number;
+  costo_unitario: string;
+  subtotal: string;
+}
+
+export interface CrearUsoRepuesto {
+  orden_id: number;
+  repuesto_id: number;
+  cantidad: number;
+  costo_unitario: number;
+}
+
+export interface IncidenteElectrico {
+  id: number;
+  equipo_id: number;
+  descripcion: string;
+  fecha_incidente: string;
+}
+
+export interface CrearIncidenteElectrico {
+  equipo_id: number;
+  descripcion: string;
+  fecha_incidente: string;
 }
 
 @Injectable({
@@ -123,6 +307,119 @@ export class Core {
     );
   }
 
+  obtenerDictamen(ordenId: number): Observable<DictamenOrdenCompleto> {
+    return this.api.getAll<DictamenOrdenCompleto>(
+      `core/ordenes/${ordenId}/dictamen`
+    );
+  }
+
+  obtenerHistorialDictamenes(): Observable<DictamenHistorial[]> {
+    return this.api.getAll<DictamenHistorial[]>('core/dictamenes');
+  }
+
+  crearDictamen(
+    ordenId: number,
+    datos: DatosDictamen
+  ): Observable<DictamenOrdenCompleto> {
+    return this.api.create<DictamenOrdenCompleto>(
+      `core/ordenes/${ordenId}/dictamen`,
+      datos
+    );
+  }
+
+  revisarDictamen(
+    ordenId: number,
+    datos: DatosDictamen
+  ): Observable<DictamenOrdenCompleto> {
+    return this.api.patch<DictamenOrdenCompleto>(
+      `core/ordenes/${ordenId}/dictamen`,
+      datos
+    );
+  }
+
+  obtenerSolicitudesBajaParaDictamen(): Observable<SolicitudVinculadaDictamen[]> {
+    return this.api.getAll<SolicitudVinculadaDictamen[]>(
+      'core/solicitudes-baja'
+    );
+  }
+
+  obtenerSolicitudesCambioParaDictamen(): Observable<SolicitudVinculadaDictamen[]> {
+    return this.api.getAll<SolicitudVinculadaDictamen[]>(
+      'core/solicitudes-cambio-equipo'
+    );
+  }
+
+  obtenerSolicitudesBaja(): Observable<SolicitudBaja[]> {
+    return this.api.getAll<SolicitudBaja[]>('core/solicitudes-baja');
+  }
+
+  crearSolicitudBaja(datos: CrearSolicitudBaja): Observable<SolicitudBaja> {
+    return this.api.create<SolicitudBaja>('core/solicitudes-baja', datos);
+  }
+
+  resolverSolicitudBaja(
+    solicitudId: number,
+    datos: ResolverSolicitudBaja
+  ): Observable<ResultadoResolucionSolicitudBaja> {
+    return this.api.create<ResultadoResolucionSolicitudBaja>(
+      `core/solicitudes-baja/${solicitudId}/resolver`,
+      datos
+    );
+  }
+
+  obtenerSolicitudesCambioEquipo(): Observable<SolicitudCambioEquipo[]> {
+    return this.api.getAll<SolicitudCambioEquipo[]>(
+      'core/solicitudes-cambio-equipo'
+    );
+  }
+
+  crearSolicitudCambioEquipo(
+    datos: CrearSolicitudCambioEquipo
+  ): Observable<SolicitudCambioEquipo> {
+    return this.api.create<SolicitudCambioEquipo>(
+      'core/solicitudes-cambio-equipo',
+      datos
+    );
+  }
+
+  resolverSolicitudCambioEquipo(
+    solicitudId: number,
+    datos: ResolverSolicitudCambioEquipo
+  ): Observable<SolicitudCambioEquipo> {
+    return this.api.create<SolicitudCambioEquipo>(
+      `core/solicitudes-cambio-equipo/${solicitudId}/resolver`,
+      datos
+    );
+  }
+
+  asignarTecnico(
+    ordenId: number,
+    tecnicoId: number
+  ): Observable<OrdenMantenimiento> {
+    return this.api.create<OrdenMantenimiento>(
+      `core/ordenes/${ordenId}/asignar-tecnico`,
+      { tecnico_id: tecnicoId }
+    );
+  }
+
+  iniciarDiagnostico(
+    ordenId: number
+  ): Observable<OrdenMantenimiento> {
+    return this.api.create<OrdenMantenimiento>(
+      `core/ordenes/${ordenId}/iniciar-diagnostico`,
+      {}
+    );
+  }
+
+  finalizarReparacion(
+    ordenId: number
+  ): Observable<ResultadoFinalizacionReparacion> {
+    return this.api.create<ResultadoFinalizacionReparacion>(
+      `core/ordenes/${ordenId}/finalizar-reparacion`,
+      {}
+    );
+  }
+
   // Consultar todas las fallas registradas
   obtenerFallas(): Observable<Falla[]> {
     return this.api.getAll<Falla[]>(
@@ -134,6 +431,50 @@ export class Core {
   crearFalla(datos: CrearFalla): Observable<Falla> {
     return this.api.create<Falla>(
       'core/fallas',
+      datos
+    );
+  }
+
+  obtenerRepuestos(): Observable<Repuesto[]> {
+    return this.api.getAll<Repuesto[]>('core/repuestos');
+  }
+
+  crearRepuesto(datos: CrearRepuesto): Observable<Repuesto> {
+    return this.api.create<Repuesto>('core/repuestos', datos);
+  }
+
+  actualizarRepuesto(
+    repuestoId: number,
+    datos: CrearRepuesto
+  ): Observable<Repuesto> {
+    return this.api.partialUpdate<Repuesto>(
+      'core/repuestos',
+      repuestoId,
+      datos
+    );
+  }
+
+  desactivarRepuesto(repuestoId: number): Observable<void> {
+    return this.api.delete('core/repuestos', repuestoId);
+  }
+
+  obtenerUsosRepuestos(): Observable<RepuestoOrden[]> {
+    return this.api.getAll<RepuestoOrden[]>('core/repuestos-orden');
+  }
+
+  crearUsoRepuesto(datos: CrearUsoRepuesto): Observable<RepuestoOrden> {
+    return this.api.create<RepuestoOrden>('core/repuestos-orden', datos);
+  }
+
+  obtenerIncidentesElectricos(): Observable<IncidenteElectrico[]> {
+    return this.api.getAll<IncidenteElectrico[]>('core/incidentes-electricos');
+  }
+
+  crearIncidenteElectrico(
+    datos: CrearIncidenteElectrico
+  ): Observable<IncidenteElectrico> {
+    return this.api.create<IncidenteElectrico>(
+      'core/incidentes-electricos',
       datos
     );
   }

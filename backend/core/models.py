@@ -233,6 +233,11 @@ class Dictamen(models.Model):
         auto_now_add=True
     )
 
+    version = models.PositiveIntegerField(
+        default=1,
+        editable=False
+    )
+
     class Meta:
         verbose_name = 'dictamen'
         verbose_name_plural = 'Dictámenes'
@@ -244,6 +249,53 @@ class Dictamen(models.Model):
             f'{self.get_decision_tecnico_display()}'
         )
 
+
+class RevisionDictamen(models.Model):
+    dictamen = models.ForeignKey(
+        Dictamen,
+        on_delete=models.PROTECT,
+        related_name='revisiones'
+    )
+
+    version = models.PositiveIntegerField()
+
+    decision_sistema = models.CharField(
+        max_length=20,
+        choices=Dictamen.Decision.choices
+    )
+
+    decision_tecnico = models.CharField(
+        max_length=20,
+        choices=Dictamen.Decision.choices
+    )
+
+    observacion = models.TextField()
+
+    fecha_emision = models.DateTimeField()
+
+    usuario = models.ForeignKey(
+        'usuarios.Usuario',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='revisiones_dictamen'
+    )
+
+    class Meta:
+        verbose_name = 'revisión de dictamen'
+        verbose_name_plural = 'Revisiones de dictámenes'
+        ordering = ['version']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['dictamen', 'version'],
+                name='uq_revision_dictamen_version'
+            )
+        ]
+
+    def __str__(self):
+        return f'Dictamen #{self.dictamen_id} - versión {self.version}'
+
+
 class SolicitudBaja(models.Model):
 
     class Estado(models.TextChoices):
@@ -251,10 +303,10 @@ class SolicitudBaja(models.Model):
         APROBADA = 'APROBADA', 'Aprobada'
         RECHAZADA = 'RECHAZADA', 'Rechazada'
 
-    orden = models.OneToOneField(
+    orden = models.ForeignKey(
         OrdenMantenimiento,
         on_delete=models.PROTECT,
-        related_name='solicitud_baja'
+        related_name='solicitudes_baja'
     )
 
     estado = models.CharField(
@@ -297,6 +349,13 @@ class SolicitudBaja(models.Model):
         verbose_name = 'solicitud de baja'
         verbose_name_plural = 'Solicitudes de baja'
         ordering = ['-fecha_solicitud']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['orden'],
+                condition=Q(estado='PENDIENTE'),
+                name='uniq_baja_pending_orden'
+            )
+        ]
 
     def __str__(self):
         return f'Solicitud de baja - Orden #{self.orden_id}'
@@ -350,12 +409,12 @@ class SolicitudCambioEquipo(models.Model):
         PENDIENTE = 'PENDIENTE', 'Pendiente'
         APROBADA = 'APROBADA', 'Aprobada'
         RECHAZADA = 'RECHAZADA', 'Rechazada'
-    orden = models.OneToOneField(
+    orden = models.ForeignKey(
         OrdenMantenimiento,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name='solicitud_cambio_equipo'
+        related_name='solicitudes_cambio_equipo'
     )
 
     solicitante = models.ForeignKey(
@@ -413,6 +472,18 @@ class SolicitudCambioEquipo(models.Model):
         verbose_name = 'solicitud de cambio de equipo'
         verbose_name_plural = 'Solicitudes de cambio de equipo'
         ordering = ['-fecha_solicitud']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['orden'],
+                condition=Q(estado='PENDIENTE', orden__isnull=False),
+                name='uniq_cambio_pending_orden'
+            ),
+            models.UniqueConstraint(
+                fields=['solicitante', 'equipo_actual'],
+                condition=Q(estado='PENDIENTE', orden__isnull=True),
+                name='uniq_cambio_indep_pending'
+            )
+        ]
 
     def __str__(self):
         return f'Solicitud de cambio de equipo #{self.id}'

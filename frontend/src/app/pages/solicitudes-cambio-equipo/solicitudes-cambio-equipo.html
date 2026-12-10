@@ -1,0 +1,288 @@
+<div class="pagina-operativa">
+  <div class="encabezado">
+    <h1>Solicitudes de cambio de equipo</h1>
+    <p>Registra, revisa y resuelve solicitudes de cambio de equipo.</p>
+  </div>
+
+  <section class="formulario-contenedor">
+    <div class="titulo-seccion">
+      <h2>Crear solicitud</h2>
+      <p>El solicitante debe tener una asignación vigente del equipo actual.</p>
+    </div>
+
+    @if (cargandoCatalogos) {
+      <p>Cargando usuarios, equipos, perfiles y demás catálogos...</p>
+    } @else if (catalogosCargados) {
+      <form (ngSubmit)="crearSolicitud()" #formularioSolicitud="ngForm">
+        <div class="campos-formulario">
+          <div class="campo">
+            <label for="solicitante">Solicitante</label>
+            <select
+              id="solicitante"
+              name="solicitante_id"
+              [(ngModel)]="solicitanteId"
+              (ngModelChange)="cambiarSolicitante()"
+              required
+            >
+              <option [ngValue]="null">Selecciona un solicitante</option>
+              @for (usuario of usuariosConAsignacion; track usuario.id) {
+                <option [ngValue]="usuario.id">
+                  {{ usuario.nombre }} {{ usuario.apellido }}
+                </option>
+              }
+            </select>
+          </div>
+
+          <div class="campo">
+            <label for="equipo-actual">Equipo actual</label>
+            <select
+              id="equipo-actual"
+              name="equipo_actual_id"
+              [(ngModel)]="equipoActualId"
+              (ngModelChange)="cambiarEquipoActual()"
+              [disabled]="solicitanteId === null"
+              required
+            >
+              <option [ngValue]="null">Selecciona el equipo asignado</option>
+              @for (equipo of equiposDelSolicitante; track equipo.id) {
+                <option [ngValue]="equipo.id">
+                  {{ equipo.codigo_inventario }} - {{ equipo.marca }} {{ equipo.modelo }}
+                </option>
+              }
+            </select>
+          </div>
+
+          <div class="campo">
+            <label for="perfil-destino">Perfil de destino</label>
+            <select
+              id="perfil-destino"
+              name="perfil_destino_id"
+              [(ngModel)]="perfilDestinoId"
+              (ngModelChange)="cambiarPerfilDestino()"
+              required
+            >
+              <option [ngValue]="null">Selecciona un perfil</option>
+              @for (perfil of perfiles; track perfil.id) {
+                <option [ngValue]="perfil.id">{{ perfil.nombre }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="campo">
+            <label for="orden-relacionada">Orden relacionada (opcional)</label>
+            <select
+              id="orden-relacionada"
+              name="orden_id"
+              [(ngModel)]="ordenId"
+              (ngModelChange)="cambiarOrden()"
+              [disabled]="!equipoActual || !equipoPuedeVincularOrden(equipoActual)"
+            >
+              <option [ngValue]="null">Sin orden relacionada</option>
+              @for (orden of ordenesCompatibles; track orden.id) {
+                <option [ngValue]="orden.id">
+                  Orden #{{ orden.id }} · {{ orden.estado }}
+                </option>
+              }
+            </select>
+            @if (equipoActual && equipoActual.estado.toLowerCase() !== 'en mantenimiento') {
+              <small>Solo los equipos en mantenimiento pueden vincular una orden.</small>
+            }
+          </div>
+
+          <div class="campo">
+            <label for="area-destino">Área de destino (opcional)</label>
+            <select
+              id="area-destino"
+              name="area_destino_id"
+              [(ngModel)]="areaDestinoId"
+            >
+              <option [ngValue]="null">Sin cambio de área</option>
+              @for (area of areas; track area.id) {
+                <option [ngValue]="area.id">{{ area.nombre }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="campo">
+            <label for="reemplazo">Equipo de reemplazo</label>
+            <select
+              id="reemplazo"
+              name="equipo_seleccionado_id"
+              [(ngModel)]="equipoSeleccionadoId"
+              [disabled]="!recomendacionesCrearCargadas || recomendacionesCrear.length === 0"
+              required
+            >
+              <option [ngValue]="null">Selecciona un equipo recomendado</option>
+              @for (recomendacion of recomendacionesCrear; track recomendacion.equipo_id) {
+                <option [ngValue]="recomendacion.equipo_id">
+                  {{ recomendacion.equipo }} · Salud {{ recomendacion.indice_salud }}%
+                </option>
+              }
+            </select>
+            @if (cargandoRecomendacionesCrear) {
+              <small>Consultando recomendaciones...</small>
+            } @else if (recomendacionesCrearCargadas && recomendacionesCrear.length === 0) {
+              <small class="mensaje error">
+                No hay equipos recomendados disponibles; no se puede crear la solicitud.
+              </small>
+            } @else if (!recomendacionesCrearCargadas && equipoActualId !== null && perfilDestinoId !== null) {
+              <small>No se pudieron validar las recomendaciones; revisa el mensaje de error.</small>
+            } @else {
+              <small>Selecciona primero el equipo actual y el perfil destino.</small>
+            }
+          </div>
+
+          <div class="campo campo-completo">
+            <label for="motivo">Motivo</label>
+            <textarea
+              id="motivo"
+              name="motivo"
+              rows="4"
+              [(ngModel)]="motivo"
+              required
+            ></textarea>
+          </div>
+        </div>
+
+        @if (mensaje) {
+          <div class="mensaje" [ngClass]="tipoMensaje">{{ mensaje }}</div>
+        }
+
+        <div class="acciones-formulario">
+          <button
+            type="submit"
+            [disabled]="
+              guardando ||
+              !formularioSolicitud.valid ||
+              !catalogosCargados ||
+              cargandoRecomendacionesCrear ||
+              !reemplazoSeleccionadoValido
+            "
+          >
+            {{ guardando ? 'Creando...' : 'Crear solicitud' }}
+          </button>
+        </div>
+      </form>
+    } @else {
+      <p class="mensaje error">No se pudieron cargar los catálogos necesarios para crear solicitudes.</p>
+    }
+  </section>
+
+  <section class="listado-contenedor">
+    <div class="titulo-seccion">
+      <h2>Solicitudes registradas</h2>
+      <p>Las aprobaciones se validan con el reemplazo seleccionado y las recomendaciones actuales.</p>
+    </div>
+
+    <div class="acciones-tabla">
+      <button type="button" class="secundario" (click)="cargarSolicitudes()" [disabled]="cargandoSolicitudes">
+        {{ cargandoSolicitudes ? 'Actualizando...' : 'Actualizar lista' }}
+      </button>
+    </div>
+
+    @if (mensaje) {
+      <div class="mensaje" [ngClass]="tipoMensaje">{{ mensaje }}</div>
+    }
+
+    @if (cargandoSolicitudes) {
+      <p class="sin-registros">Cargando solicitudes...</p>
+    } @else {
+      <div class="tabla-contenedor">
+        <table>
+          <thead>
+            <tr>
+              <th>Solicitante</th>
+              <th>Equipo actual</th>
+              <th>Perfil destino</th>
+              <th>Reemplazo</th>
+              <th>Área destino</th>
+              <th>Orden</th>
+              <th>Motivo</th>
+              <th>Estado</th>
+              <th>Observación administrativa</th>
+              <th>Fecha de solicitud</th>
+              <th>Resolución</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (solicitud of solicitudes; track solicitud.id) {
+              <tr>
+                <td>{{ nombreSolicitante(solicitud.solicitante_id) }}</td>
+                <td>{{ nombreEquipo(solicitud.equipo_actual_id) }}</td>
+                <td>{{ nombrePerfil(solicitud.perfil_destino_id) }}</td>
+                <td>{{ nombreEquipo(solicitud.equipo_seleccionado_id) }}</td>
+                <td>{{ nombreArea(solicitud.area_destino_id) }}</td>
+                <td>{{ nombreOrden(solicitud.orden_id) }}</td>
+                <td>{{ solicitud.motivo }}</td>
+                <td>
+                  <span class="etiqueta-estado" [class.activo]="solicitud.estado === 'APROBADA'">
+                    {{ etiquetaEstado(solicitud.estado) }}
+                  </span>
+                </td>
+                <td>{{ solicitud.observacion_admin || '—' }}</td>
+                <td>{{ solicitud.fecha_solicitud | date:'dd/MM/yyyy HH:mm' }}</td>
+                <td>
+                  @if (solicitud.estado === 'PENDIENTE') {
+                    <div class="campo">
+                      <label [for]="'decision-' + solicitud.id">Decisión</label>
+                      <select
+                        [id]="'decision-' + solicitud.id"
+                        [name]="'decision-' + solicitud.id"
+                        [(ngModel)]="decisionesResolucion[solicitud.id]"
+                      >
+                        <option value="RECHAZADA">Rechazar</option>
+                        <option value="APROBADA" [disabled]="!puedeAprobar(solicitud)">
+                          Aprobar
+                        </option>
+                      </select>
+                      <small *ngIf="estadoRecomendacionesPorSolicitud[solicitud.id] === 'cargando'">
+                        Validando reemplazo...
+                      </small>
+                      <small
+                        class="mensaje error"
+                        *ngIf="estadoRecomendacionesPorSolicitud[solicitud.id] === 'error'"
+                      >
+                        {{ errorRecomendacionesPorSolicitud[solicitud.id] }}
+                      </small>
+                      <small
+                        *ngIf="
+                          estadoRecomendacionesPorSolicitud[solicitud.id] === 'disponible' &&
+                          !puedeAprobar(solicitud)
+                        "
+                      >
+                        No puede aprobarse sin reemplazo recomendado, activo y disponible.
+                      </small>
+                      <textarea
+                        [name]="'observacion-' + solicitud.id"
+                        rows="2"
+                        placeholder="Observación administrativa (opcional)"
+                        [(ngModel)]="observacionesAdmin[solicitud.id]"
+                      ></textarea>
+                      <button
+                        type="button"
+                        (click)="resolverSolicitud(solicitud)"
+                        [disabled]="
+                          solicitudesResolviendo[solicitud.id] ||
+                          (decisionesResolucion[solicitud.id] === 'APROBADA' &&
+                            !puedeAprobar(solicitud))
+                        "
+                      >
+                        {{ solicitudesResolviendo[solicitud.id] ? 'Procesando...' : 'Resolver' }}
+                      </button>
+                    </div>
+                  } @else {
+                    <span>{{ solicitud.fecha_resolucion | date:'dd/MM/yyyy HH:mm' }}</span>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="11" class="sin-registros">No hay solicitudes de cambio registradas.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+</div>

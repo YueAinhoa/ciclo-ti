@@ -16,6 +16,7 @@ from .models import (
     Repuesto,
     RepuestoOrden,
     Dictamen,
+    RevisionDictamen,
     SolicitudBaja,
     SolicitudCambioEquipo
 )
@@ -103,6 +104,14 @@ class IncidenteElectricoSerializer(serializers.ModelSerializer):
 
         return equipo
 
+
+class RepuestoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Repuesto
+        fields = ['id', 'nombre', 'descripcion', 'activo']
+        read_only_fields = ['id']
+
+
 class RepuestoOrdenSerializer(serializers.ModelSerializer):
 
     orden_id = serializers.PrimaryKeyRelatedField(
@@ -142,12 +151,27 @@ class RepuestoOrdenSerializer(serializers.ModelSerializer):
                 'El costo unitario no puede ser negativo.'
             )
         return value
+class RevisionDictamenSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RevisionDictamen
+        fields = [
+            'version',
+            'decision_sistema',
+            'decision_tecnico',
+            'observacion',
+            'fecha_emision',
+            'usuario',
+        ]
+        read_only_fields = fields
+
+
 class DictamenSerializer(serializers.ModelSerializer):
 
     orden_id = serializers.PrimaryKeyRelatedField(
         queryset=OrdenMantenimiento.objects.all(),
         source='orden'
     )
+    versiones_anteriores = serializers.SerializerMethodField()
 
     class Meta:
         model = Dictamen
@@ -158,12 +182,50 @@ class DictamenSerializer(serializers.ModelSerializer):
             'decision_tecnico',
             'observacion',
             'fecha_emision',
+            'version',
+            'versiones_anteriores',
         ]
         read_only_fields = [
             'id',
             'fecha_emision',
-            'decision_sistema'
+            'decision_sistema',
+            'version',
+            'versiones_anteriores',
         ]
+
+    def get_versiones_anteriores(self, obj):
+        revisiones = [
+            revision
+            for revision in obj.revisiones.all()
+            if revision.version < obj.version
+        ]
+        return RevisionDictamenSerializer(revisiones, many=True).data
+
+
+class OrdenDictamenHistorialSerializer(serializers.ModelSerializer):
+    equipo = serializers.StringRelatedField()
+
+    class Meta:
+        model = OrdenMantenimiento
+        fields = ['id', 'equipo', 'estado']
+        read_only_fields = fields
+
+
+class DictamenHistorialSerializer(DictamenSerializer):
+    orden = OrdenDictamenHistorialSerializer(read_only=True)
+
+    class Meta(DictamenSerializer.Meta):
+        fields = [*DictamenSerializer.Meta.fields, 'orden']
+        read_only_fields = fields
+
+
+class RevisarDictamenSerializer(serializers.Serializer):
+    decision_tecnico = serializers.ChoiceField(
+        choices=Dictamen.Decision.choices
+    )
+    observacion = serializers.CharField()
+
+
 class SolicitudBajaSerializer(serializers.ModelSerializer):
 
     orden_id = serializers.PrimaryKeyRelatedField(
@@ -199,6 +261,7 @@ class SolicitudBajaSerializer(serializers.ModelSerializer):
             'fecha_solicitud',
             'fecha_resolucion',
         ]
+        validators = []
 
 
 class SolicitudCambioEquipoSerializer(serializers.ModelSerializer):
@@ -258,6 +321,8 @@ class SolicitudCambioEquipoSerializer(serializers.ModelSerializer):
         'id', 'estado', 'observacion_admin',
         'fecha_solicitud', 'fecha_resolucion',
         ]
+        validators = []
+
     def validate(self, attrs):
         solicitante = attrs.get('solicitante')
         equipo_actual = attrs.get('equipo_actual')

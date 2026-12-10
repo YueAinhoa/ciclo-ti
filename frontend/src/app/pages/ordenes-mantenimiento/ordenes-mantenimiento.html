@@ -38,7 +38,7 @@
           </select>
 
           @if (equipos.length === 0) {
-            <small>No hay equipos activos disponibles.</small>
+            <small>No hay equipos activos sin órdenes abiertas.</small>
           }
         </div>
 
@@ -78,12 +78,15 @@
       @if (successMessage) {
         <p class="message success">{{ successMessage }}</p>
       }
+      @if (tecnicosError) {
+        <p class="message error">{{ tecnicosError }}</p>
+      }
 
       <div class="form-actions">
         <button
           type="submit"
           class="btn-primary"
-          [disabled]="guardando || equipos.length === 0"
+          [disabled]="guardando || equipos.length === 0 || !ordenesCargadas"
         >
           {{ guardando ? 'Generando...' : 'Generar orden' }}
         </button>
@@ -115,6 +118,10 @@
 
     @if (cargando) {
       <p class="empty-message">Cargando órdenes de mantenimiento...</p>
+    } @else if (errorOrdenes) {
+      <p class="message error">{{ errorOrdenes }}</p>
+    } @else if (!ordenesCargadas) {
+      <p class="message error">Actualiza las órdenes para consultar los datos actuales.</p>
     } @else {
 
       <div class="table-responsive">
@@ -123,10 +130,12 @@
             <tr>
               <th>N.º</th>
               <th>Equipo</th>
+              <th>Técnico</th>
               <th>Origen</th>
               <th>Descripción</th>
               <th>Estado</th>
               <th>Fecha de generación</th>
+              <th>Acciones</th>
             </tr>
           </thead>
 
@@ -135,6 +144,7 @@
               <tr>
                 <td>#{{ orden.id }}</td>
                 <td>{{ orden.equipo }}</td>
+                <td>{{ nombreTecnico(orden.tecnico) }}</td>
                 <td>{{ nombreOrigen(orden.origen) }}</td>
                 <td>{{ orden.descripcion || 'Sin descripción' }}</td>
                 <td>
@@ -145,10 +155,90 @@
                   </span>
                 </td>
                 <td>{{ orden.fecha_generacion | date:'dd/MM/yyyy HH:mm' }}</td>
+                <td>
+                  @if (orden.estado === 'GENERADA' && orden.tecnico === null) {
+                    @if (cargandoTecnicos) {
+                      <small>Cargando técnicos...</small>
+                    } @else if (tecnicos.length === 0) {
+                      <small>No hay técnicos activos disponibles.</small>
+                    } @else {
+                      <div class="form-group">
+                        <select
+                          [name]="'tecnico-' + orden.id"
+                          [(ngModel)]="tecnicosSeleccionados[orden.id]"
+                          [disabled]="accionesEnCurso[orden.id]"
+                        >
+                          <option [ngValue]="null">Selecciona un técnico</option>
+                          @for (tecnico of tecnicos; track tecnico.id) {
+                            <option [ngValue]="tecnico.id">
+                              {{ tecnico.nombre }} {{ tecnico.apellido }}
+                            </option>
+                          }
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        class="btn-primary"
+                        (click)="asignarTecnico(orden)"
+                        [disabled]="
+                          accionesEnCurso[orden.id] ||
+                          !tecnicosSeleccionados[orden.id]
+                        "
+                      >
+                        Asignar técnico
+                      </button>
+                    }
+                  } @else if (
+                    orden.estado === 'ASIGNADA' && orden.tecnico !== null
+                  ) {
+                    <button
+                      type="button"
+                      class="btn-primary"
+                      (click)="iniciarDiagnostico(orden)"
+                      [disabled]="accionesEnCurso[orden.id]"
+                    >
+                      Iniciar diagnóstico
+                    </button>
+                  } @else if (
+                    orden.estado === 'EN_DIAGNOSTICO' &&
+                    estadoDictamenPorOrden[orden.id] === 'reparar'
+                  ) {
+                    <button
+                      type="button"
+                      class="btn-primary"
+                      (click)="finalizarReparacion(orden)"
+                      [disabled]="accionesEnCurso[orden.id]"
+                    >
+                      Finalizar reparación
+                    </button>
+                  } @else if (orden.estado === 'EN_DIAGNOSTICO') {
+                    @if (estadoDictamenPorOrden[orden.id] === 'cargando') {
+                      <small>Consultando dictamen...</small>
+                    } @else if (
+                      estadoDictamenPorOrden[orden.id] === 'sin-dictamen'
+                    ) {
+                      <small>La orden no tiene un dictamen asociado.</small>
+                    } @else if (
+                      estadoDictamenPorOrden[orden.id] === 'no-reparar'
+                    ) {
+                      <small>El dictamen no tiene decisión REPARAR.</small>
+                    } @else if (
+                      estadoDictamenPorOrden[orden.id] === 'error'
+                    ) {
+                      <small class="message error">
+                        {{ errorDictamenPorOrden[orden.id] }}
+                      </small>
+                    } @else {
+                      <small>No se pudo validar el dictamen. Actualiza las órdenes.</small>
+                    }
+                  } @else {
+                    <span>Sin acciones</span>
+                  }
+                </td>
               </tr>
             } @empty {
               <tr>
-                <td colspan="6" class="empty-message">
+                <td colspan="8" class="empty-message">
                   No hay órdenes de mantenimiento registradas.
                 </td>
               </tr>

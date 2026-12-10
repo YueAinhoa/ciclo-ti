@@ -67,15 +67,6 @@
       </div>
 
       <div class="form-group">
-        <label>Estado</label>
-        <select [(ngModel)]="estado" name="estado" required>
-          @for (item of estados; track item) {
-            <option [value]="item">{{ item }}</option>
-          }
-        </select>
-      </div>
-
-      <div class="form-group">
         <label>RAM (GB)</label>
         <input
           type="number"
@@ -192,6 +183,9 @@
           </option>
         }
       </select>
+      @if (perfilesError) {
+        <p class="message error">{{ perfilesError }}</p>
+      }
     </div>
 
     <button

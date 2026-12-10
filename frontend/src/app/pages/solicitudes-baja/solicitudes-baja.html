@@ -1,0 +1,241 @@
+<div class="pagina-operativa">
+  <div class="encabezado">
+    <h1>Solicitudes de baja de equipos</h1>
+    <p>Registra y resuelve solicitudes vinculadas a órdenes con dictamen de baja.</p>
+  </div>
+
+  <section class="formulario-contenedor">
+    <div class="titulo-seccion">
+      <h2>Crear solicitud de baja</h2>
+      <p>Solo se muestran órdenes en diagnóstico con decisión técnica SOLICITAR_BAJA.</p>
+    </div>
+
+    @if (cargandoCatalogos || cargandoOrdenesElegibles) {
+      <p>Validando órdenes, dictámenes, equipos y responsables...</p>
+    } @else if (catalogosCargados) {
+      <form (ngSubmit)="crearSolicitud()" #formularioSolicitud="ngForm">
+        <div class="campos-formulario">
+          <div class="campo">
+            <label for="orden-baja">Orden</label>
+            <select
+              id="orden-baja"
+              name="orden_id"
+              [(ngModel)]="ordenId"
+              required
+            >
+              <option [ngValue]="null">Selecciona una orden elegible</option>
+              @for (orden of ordenesElegibles; track orden.id) {
+                <option [ngValue]="orden.id">
+                  Orden #{{ orden.id }} · {{ orden.equipo }}
+                </option>
+              }
+            </select>
+            @if (ordenesElegibles.length === 0) {
+              <small>No hay órdenes en diagnóstico con dictamen SOLICITAR_BAJA.</small>
+            }
+          </div>
+
+          <div class="campo campo-completo">
+            <label for="motivo-baja">Motivo</label>
+            <textarea
+              id="motivo-baja"
+              name="motivo"
+              rows="4"
+              [(ngModel)]="motivo"
+              required
+            ></textarea>
+          </div>
+        </div>
+
+        @if (mensaje) {
+          <div class="mensaje" [ngClass]="tipoMensaje">{{ mensaje }}</div>
+        }
+
+        <div class="acciones-formulario">
+          <button
+            type="submit"
+            [disabled]="guardando || !formularioSolicitud.valid || ordenesElegibles.length === 0"
+          >
+            {{ guardando ? 'Creando...' : 'Crear solicitud' }}
+          </button>
+        </div>
+      </form>
+    } @else {
+      <p class="mensaje error">
+        No se pudieron cargar los datos relacionados; no se puede validar la elegibilidad de las órdenes.
+      </p>
+    }
+  </section>
+
+  <section class="listado-contenedor">
+    <div class="titulo-seccion">
+      <h2>Solicitudes registradas</h2>
+      <p>La aprobación actualiza equipos, asignaciones y órdenes exclusivamente en el backend.</p>
+    </div>
+
+    <div class="acciones-tabla">
+      <button
+        type="button"
+        class="secundario"
+        (click)="cargarSolicitudes(); cargarCatalogos()"
+        [disabled]="cargandoSolicitudes || cargandoCatalogos"
+      >
+        Actualizar lista
+      </button>
+    </div>
+
+    @if (mensaje) {
+      <div class="mensaje" [ngClass]="tipoMensaje">{{ mensaje }}</div>
+    }
+
+    @if (cargandoSolicitudes) {
+      <p class="sin-registros">Cargando solicitudes...</p>
+    } @else {
+      <div class="tabla-contenedor">
+        <table>
+          <thead>
+            <tr>
+              <th>Solicitud</th>
+              <th>Orden</th>
+              <th>Equipo</th>
+              <th>Contiene datos</th>
+              <th>Motivo</th>
+              <th>Estado</th>
+              <th>Fecha de solicitud</th>
+              <th>Borrado seguro</th>
+              <th>Observación administrativa</th>
+              <th>Resolución</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (solicitud of solicitudes; track solicitud.id) {
+              <tr>
+                <td>#{{ solicitud.id }}</td>
+                <td>{{ nombreOrden(solicitud.orden_id) }}</td>
+                <td>
+                  {{ equipoDeSolicitud(solicitud)?.codigo_inventario || 'No disponible' }}
+                </td>
+                <td>
+                  @if (contieneDatosOrden(solicitud.orden_id) === null) {
+                    No disponible
+                  } @else {
+                    {{ contieneDatosOrden(solicitud.orden_id) ? 'Sí' : 'No' }}
+                  }
+                </td>
+                <td>{{ solicitud.motivo }}</td>
+                <td>
+                  <span class="etiqueta-estado" [class.activo]="solicitud.estado === 'APROBADA'">
+                    {{ etiquetaEstado(solicitud.estado) }}
+                  </span>
+                </td>
+                <td>{{ solicitud.fecha_solicitud | date:'dd/MM/yyyy HH:mm' }}</td>
+                <td>
+                  <div *ngIf="solicitud.metodo_borrado || solicitud.fecha_borrado || solicitud.responsable_borrado_id">
+                    <div><strong>Método:</strong> {{ solicitud.metodo_borrado || '—' }}</div>
+                    <div><strong>Fecha:</strong> {{ solicitud.fecha_borrado || '—' }}</div>
+                    <div><strong>Responsable:</strong> {{ nombreResponsable(solicitud.responsable_borrado_id) }}</div>
+                  </div>
+                  <span *ngIf="!solicitud.metodo_borrado && !solicitud.fecha_borrado && !solicitud.responsable_borrado_id">
+                    Sin registro
+                  </span>
+                </td>
+                <td>{{ solicitud.observacion_admin || '—' }}</td>
+                <td>
+                  @if (solicitud.estado === 'PENDIENTE') {
+                    <div class="campo">
+                      <label [for]="'decision-baja-' + solicitud.id">Decisión</label>
+                      <select
+                        [id]="'decision-baja-' + solicitud.id"
+                        [name]="'decision-baja-' + solicitud.id"
+                        [ngModel]="decisiones[solicitud.id] || 'RECHAZADA'"
+                        (ngModelChange)="seleccionarDecision(solicitud, $event)"
+                      >
+                        <option value="RECHAZADA">Rechazar</option>
+                        <option
+                          value="APROBADA"
+                          [disabled]="contieneDatosOrden(solicitud.orden_id) === null"
+                        >
+                          Aprobar
+                        </option>
+                      </select>
+
+                      @if (decisiones[solicitud.id] === 'APROBADA') {
+                        @if (contieneDatosOrden(solicitud.orden_id) === null) {
+                          <small class="mensaje error">
+                            No se pudo confirmar si el equipo contiene datos; la aprobación está bloqueada.
+                          </small>
+                        } @else if (contieneDatosOrden(solicitud.orden_id)) {
+                          <label [for]="'metodo-' + solicitud.id">Método de borrado seguro</label>
+                          <input
+                            [id]="'metodo-' + solicitud.id"
+                            [name]="'metodo-' + solicitud.id"
+                            type="text"
+                            maxlength="100"
+                            [(ngModel)]="metodosBorrado[solicitud.id]"
+                            required
+                          />
+                          <small>Obligatorio, máximo 100 caracteres.</small>
+
+                          <label [for]="'fecha-borrado-' + solicitud.id">Fecha de borrado</label>
+                          <input
+                            [id]="'fecha-borrado-' + solicitud.id"
+                            [name]="'fecha-borrado-' + solicitud.id"
+                            type="date"
+                            [(ngModel)]="fechasBorrado[solicitud.id]"
+                            required
+                          />
+
+                          <label [for]="'responsable-' + solicitud.id">Responsable del borrado</label>
+                          <select
+                            [id]="'responsable-' + solicitud.id"
+                            [name]="'responsable-' + solicitud.id"
+                            [(ngModel)]="responsablesBorrado[solicitud.id]"
+                            required
+                          >
+                            <option [ngValue]="null">Selecciona un responsable</option>
+                            @for (usuario of usuarios; track usuario.id) {
+                              <option [ngValue]="usuario.id">
+                                {{ usuario.nombre }} {{ usuario.apellido }}
+                                {{ usuario.is_active ? '' : '(inactivo)' }}
+                              </option>
+                            }
+                          </select>
+                        }
+                      }
+
+                      <label [for]="'observacion-' + solicitud.id">
+                        Observación administrativa (opcional)
+                      </label>
+                      <textarea
+                        [id]="'observacion-' + solicitud.id"
+                        [name]="'observacion-' + solicitud.id"
+                        rows="2"
+                        [(ngModel)]="observacionesAdmin[solicitud.id]"
+                      ></textarea>
+
+                      <button
+                        type="button"
+                        (click)="resolverSolicitud(solicitud)"
+                        [disabled]="!puedeResolver(solicitud)"
+                      >
+                        {{ solicitudesResolviendo[solicitud.id] ? 'Procesando...' : 'Resolver' }}
+                      </button>
+                    </div>
+                  } @else {
+                    <span>{{ solicitud.fecha_resolucion | date:'dd/MM/yyyy HH:mm' }}</span>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="10" class="sin-registros">
+                  No hay solicitudes de baja registradas.
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+</div>
