@@ -74,6 +74,53 @@ export const routes: Routes = [
         path: 'asignaciones',
         loadComponent: () =>
           import('./pages/asignaciones/asignaciones').then(m => m.Asignaciones)
+      },
+
+      {
+        path: 'ordenes-mantenimiento',
+        loadComponent: () =>
+          import('./pages/ordenes-mantenimiento/ordenes-mantenimiento')
+            .then(m => m.OrdenesMantenimiento)
+      },
+
+      // Gestión de fallas
+      {
+        path: 'fallas',
+        loadComponent: () =>
+          import('./pages/fallas/fallas').then(m => m.Fallas)
+      },
+
+      {
+        path: 'repuestos',
+        loadComponent: () =>
+          import('./pages/repuestos/repuestos').then(m => m.Repuestos)
+      },
+
+      {
+        path: 'incidentes-electricos',
+        loadComponent: () =>
+          import('./pages/incidentes-electricos/incidentes-electricos')
+            .then(m => m.IncidentesElectricos)
+      },
+
+      {
+        path: 'dictamenes',
+        loadComponent: () =>
+          import('./pages/dictamenes/dictamenes').then(m => m.Dictamenes)
+      },
+
+      {
+        path: 'solicitudes-cambio-equipo',
+        loadComponent: () =>
+          import('./pages/solicitudes-cambio-equipo/solicitudes-cambio-equipo')
+            .then(m => m.SolicitudesCambioEquipo)
+      },
+
+      {
+        path: 'solicitudes-baja',
+        loadComponent: () =>
+          import('./pages/solicitudes-baja/solicitudes-baja')
+            .then(m => m.SolicitudesBaja)
       }
 
     ]

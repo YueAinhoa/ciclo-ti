@@ -1,0 +1,115 @@
+from django.urls import path
+from rest_framework.routers import DefaultRouter
+
+from .views import (
+    SaludEquipoAPIView,
+    RecomendacionesEquiposAPIView,
+    OrdenesMantenimientoAPIView,
+    FallasAPIView,
+    PriorizacionOrdenesAPIView,
+    AsignarTecnicoOrdenAPIView,
+    FinalizarReparacionAPIView,
+    IncidentesElectricosAPIView,
+    IniciarDiagnosticoOrdenAPIView,
+    RepuestosOrdenAPIView,
+    RepuestoViewSet,
+    DictamenOrdenAPIView,
+    DictamenesHistorialAPIView,
+    SolicitudesBajaAPIView,
+    ResolverSolicitudBajaAPIView,
+    SolicitudesCambioEquipoAPIView,
+    ResolverSolicitudCambioEquipoAPIView,
+    HistorialEquipoAPIView,
+)
+
+router = DefaultRouter()
+router.register('repuestos', RepuestoViewSet, basename='repuesto')
+
+urlpatterns = [
+    *router.urls,
+    path(
+        'salud/<int:equipo_id>/',
+        SaludEquipoAPIView.as_view(),
+        name='core-salud-equipo'
+    ),
+    path(
+        'recomendaciones/',
+        RecomendacionesEquiposAPIView.as_view(),
+        name='core-recomendaciones'
+    ),
+    path(
+        'ordenes/',
+        OrdenesMantenimientoAPIView.as_view(),
+        name='core-ordenes'
+    ),
+    path(
+    'ordenes/<int:orden_id>/asignar-tecnico/',
+    AsignarTecnicoOrdenAPIView.as_view(),
+    name='core-asignar-tecnico'
+    ),
+    path(
+        'fallas/',
+        FallasAPIView.as_view(),
+        name='core-fallas'
+    ),
+    path(
+        'priorizacion/',
+        PriorizacionOrdenesAPIView.as_view(),
+        name='core-priorizacion'
+    ),
+    path(
+    'ordenes/<int:orden_id>/iniciar-diagnostico/',
+    IniciarDiagnosticoOrdenAPIView.as_view(),
+    name='iniciar-diagnostico'
+    ),
+    path(
+    'incidentes-electricos/',
+    IncidentesElectricosAPIView.as_view(),
+    name='incidentes-electricos'
+    ),
+    path(
+    'repuestos-orden/',
+    RepuestosOrdenAPIView.as_view(),
+    name='repuestos-orden'
+    ),
+    path(
+    'dictamenes/',
+    DictamenesHistorialAPIView.as_view(),
+    name='core-dictamenes-historial'
+    ),
+    path(
+    'ordenes/<int:orden_id>/dictamen/',
+    DictamenOrdenAPIView.as_view(),
+    name='core-dictamen-orden'
+    ),
+    path(
+    'ordenes/<int:orden_id>/finalizar-reparacion/',
+    FinalizarReparacionAPIView.as_view(),
+    name='core-finalizar-reparacion'
+    ),
+    path(
+    'equipos/<int:equipo_id>/historial/',
+    HistorialEquipoAPIView.as_view(),
+    name='core-historial-equipo'
+    ),
+    path(
+    'solicitudes-baja/',
+    SolicitudesBajaAPIView.as_view(),
+    name='core-solicitudes-baja'
+    ),
+    path(
+    'solicitudes-baja/<int:solicitud_id>/resolver/',
+    ResolverSolicitudBajaAPIView.as_view(),
+    name='core-resolver-solicitud-baja'
+    ),
+    path(
+    'solicitudes-cambio-equipo/',
+    SolicitudesCambioEquipoAPIView.as_view(),
+    name='solicitudes-cambio-equipo'
+    ),
+    path(
+        'solicitudes-cambio-equipo/<int:solicitud_id>/resolver/',
+        ResolverSolicitudCambioEquipoAPIView.as_view(),
+        name='resolver-solicitud-cambio-equipo'
+    ),
+]

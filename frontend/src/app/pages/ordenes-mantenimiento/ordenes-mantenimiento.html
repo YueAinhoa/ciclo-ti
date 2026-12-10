@@ -1,0 +1,254 @@
+
+<div class="page-container">
+
+  <!-- ENCABEZADO -->
+  <div class="page-heading">
+    <h1>Órdenes de mantenimiento</h1>
+    <p>Generación y seguimiento de órdenes de mantenimiento de los equipos tecnológicos.</p>
+  </div>
+
+  <!-- FORMULARIO PARA GENERAR UNA ORDEN -->
+  <div class="form-card">
+    <h2>Generar orden de mantenimiento</h2>
+
+    <p class="card-description">
+      Selecciona el equipo y especifica el motivo del mantenimiento.
+    </p>
+
+    <form (ngSubmit)="guardarOrden()">
+
+      <div class="form-grid">
+
+        <div class="form-group">
+          <label for="equipo">Equipo</label>
+
+          <select
+            id="equipo"
+            name="equipo_id"
+            [(ngModel)]="equipo_id"
+            required
+          >
+            <option [ngValue]="null">Selecciona un equipo</option>
+
+            @for (equipo of equipos; track equipo.id) {
+              <option [ngValue]="equipo.id">
+                {{ equipo.codigo_inventario }} - {{ equipo.marca }} {{ equipo.modelo }}
+              </option>
+            }
+          </select>
+
+          @if (equipos.length === 0) {
+            <small>No hay equipos activos sin órdenes abiertas.</small>
+          }
+        </div>
+
+        <div class="form-group">
+          <label for="origen">Origen de la orden</label>
+
+          <select
+            id="origen"
+            name="origen"
+            [(ngModel)]="origen"
+            required
+          >
+            <option value="PROGRAMADO">Mantenimiento programado</option>
+            <option value="ALERTA">Alerta</option>
+            <option value="REPORTE_FALLA">Reporte de falla</option>
+          </select>
+        </div>
+
+        <div class="form-group full-width">
+          <label for="descripcion">Descripción</label>
+
+          <textarea
+            id="descripcion"
+            name="descripcion"
+            [(ngModel)]="descripcion"
+            rows="4"
+            placeholder="Describe el motivo o los detalles del mantenimiento..."
+          ></textarea>
+        </div>
+
+      </div>
+
+      @if (errorMessage) {
+        <p class="message error">{{ errorMessage }}</p>
+      }
+
+      @if (successMessage) {
+        <p class="message success">{{ successMessage }}</p>
+      }
+      @if (tecnicosError) {
+        <p class="message error">{{ tecnicosError }}</p>
+      }
+
+      <div class="form-actions">
+        <button
+          type="submit"
+          class="btn-primary"
+          [disabled]="guardando || equipos.length === 0 || !ordenesCargadas"
+        >
+          {{ guardando ? 'Generando...' : 'Generar orden' }}
+        </button>
+      </div>
+
+    </form>
+  </div>
+
+  <!-- TABLA DE ÓRDENES -->
+  <div class="table-card">
+
+    <div class="table-heading">
+      <div>
+        <h2>Órdenes registradas</h2>
+        <p class="card-description">
+          Consulta las órdenes de mantenimiento generadas en el sistema.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        class="btn-secondary"
+        (click)="cargarOrdenes()"
+        [disabled]="cargando"
+      >
+        {{ cargando ? 'Actualizando...' : 'Actualizar' }}
+      </button>
+    </div>
+
+    @if (cargando) {
+      <p class="empty-message">Cargando órdenes de mantenimiento...</p>
+    } @else if (errorOrdenes) {
+      <p class="message error">{{ errorOrdenes }}</p>
+    } @else if (!ordenesCargadas) {
+      <p class="message error">Actualiza las órdenes para consultar los datos actuales.</p>
+    } @else {
+
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>N.º</th>
+              <th>Equipo</th>
+              <th>Técnico</th>
+              <th>Origen</th>
+              <th>Descripción</th>
+              <th>Estado</th>
+              <th>Fecha de generación</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            @for (orden of ordenes; track orden.id) {
+              <tr>
+                <td>#{{ orden.id }}</td>
+                <td>{{ orden.equipo }}</td>
+                <td>{{ nombreTecnico(orden.tecnico) }}</td>
+                <td>{{ nombreOrigen(orden.origen) }}</td>
+                <td>{{ orden.descripcion || 'Sin descripción' }}</td>
+                <td>
+                  <span class="status-badge" [class]="
+                    'status-badge status-' + orden.estado.toLowerCase()
+                  ">
+                    {{ nombreEstado(orden.estado) }}
+                  </span>
+                </td>
+                <td>{{ orden.fecha_generacion | date:'dd/MM/yyyy HH:mm' }}</td>
+                <td>
+                  @if (orden.estado === 'GENERADA' && orden.tecnico === null) {
+                    @if (cargandoTecnicos) {
+                      <small>Cargando técnicos...</small>
+                    } @else if (tecnicos.length === 0) {
+                      <small>No hay técnicos activos disponibles.</small>
+                    } @else {
+                      <div class="form-group">
+                        <select
+                          [name]="'tecnico-' + orden.id"
+                          [(ngModel)]="tecnicosSeleccionados[orden.id]"
+                          [disabled]="accionesEnCurso[orden.id]"
+                        >
+                          <option [ngValue]="null">Selecciona un técnico</option>
+                          @for (tecnico of tecnicos; track tecnico.id) {
+                            <option [ngValue]="tecnico.id">
+                              {{ tecnico.nombre }} {{ tecnico.apellido }}
+                            </option>
+                          }
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        class="btn-primary"
+                        (click)="asignarTecnico(orden)"
+                        [disabled]="
+                          accionesEnCurso[orden.id] ||
+                          !tecnicosSeleccionados[orden.id]
+                        "
+                      >
+                        Asignar técnico
+                      </button>
+                    }
+                  } @else if (
+                    orden.estado === 'ASIGNADA' && orden.tecnico !== null
+                  ) {
+                    <button
+                      type="button"
+                      class="btn-primary"
+                      (click)="iniciarDiagnostico(orden)"
+                      [disabled]="accionesEnCurso[orden.id]"
+                    >
+                      Iniciar diagnóstico
+                    </button>
+                  } @else if (
+                    orden.estado === 'EN_DIAGNOSTICO' &&
+                    estadoDictamenPorOrden[orden.id] === 'reparar'
+                  ) {
+                    <button
+                      type="button"
+                      class="btn-primary"
+                      (click)="finalizarReparacion(orden)"
+                      [disabled]="accionesEnCurso[orden.id]"
+                    >
+                      Finalizar reparación
+                    </button>
+                  } @else if (orden.estado === 'EN_DIAGNOSTICO') {
+                    @if (estadoDictamenPorOrden[orden.id] === 'cargando') {
+                      <small>Consultando dictamen...</small>
+                    } @else if (
+                      estadoDictamenPorOrden[orden.id] === 'sin-dictamen'
+                    ) {
+                      <small>La orden no tiene un dictamen asociado.</small>
+                    } @else if (
+                      estadoDictamenPorOrden[orden.id] === 'no-reparar'
+                    ) {
+                      <small>El dictamen no tiene decisión REPARAR.</small>
+                    } @else if (
+                      estadoDictamenPorOrden[orden.id] === 'error'
+                    ) {
+                      <small class="message error">
+                        {{ errorDictamenPorOrden[orden.id] }}
+                      </small>
+                    } @else {
+                      <small>No se pudo validar el dictamen. Actualiza las órdenes.</small>
+                    }
+                  } @else {
+                    <span>Sin acciones</span>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="8" class="empty-message">
+                  No hay órdenes de mantenimiento registradas.
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+    }
+
+  </div>
+
+</div>

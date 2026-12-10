@@ -6,6 +6,7 @@
   </div>
 </div>
 
+<!-- FORMULARIO DE REGISTRO Y EDICIÓN -->
 <div class="content-card">
   <h2>{{ equipoSeleccionado ? 'Editar equipo' : 'Registrar equipo' }}</h2>
 
@@ -14,8 +15,13 @@
 
       <div class="form-group">
         <label>Código de inventario</label>
-        <input type="text" [(ngModel)]="codigo_inventario" name="codigo_inventario"
-          placeholder="Ejemplo: LAP-014" required />
+        <input
+          type="text"
+          [(ngModel)]="codigo_inventario"
+          name="codigo_inventario"
+          placeholder="Ejemplo: LAP-014"
+          required
+        />
       </div>
 
       <div class="form-group">
@@ -40,32 +46,46 @@
 
       <div class="form-group">
         <label>Fecha de adquisición</label>
-        <input type="date" [(ngModel)]="fecha_adquisicion" name="fecha_adquisicion" required />
+        <input
+          type="date"
+          [(ngModel)]="fecha_adquisicion"
+          name="fecha_adquisicion"
+          required
+        />
       </div>
 
       <div class="form-group">
         <label>Costo de adquisición ($)</label>
-        <input type="number" [(ngModel)]="costo_adquisicion" name="costo_adquisicion"
-          min="0.01" step="0.01" required />
-      </div>
-
-      <div class="form-group">
-        <label>Estado</label>
-        <select [(ngModel)]="estado" name="estado" required>
-          @for (item of estados; track item) {
-            <option [value]="item">{{ item }}</option>
-          }
-        </select>
+        <input
+          type="number"
+          [(ngModel)]="costo_adquisicion"
+          name="costo_adquisicion"
+          min="0.01"
+          step="0.01"
+          required
+        />
       </div>
 
       <div class="form-group">
         <label>RAM (GB)</label>
-        <input type="number" [(ngModel)]="ram_gb" name="ram_gb" min="1" required />
+        <input
+          type="number"
+          [(ngModel)]="ram_gb"
+          name="ram_gb"
+          min="1"
+          required
+        />
       </div>
 
       <div class="form-group">
         <label>Almacenamiento (GB)</label>
-        <input type="number" [(ngModel)]="almacenamiento_gb" name="almacenamiento_gb" min="1" required />
+        <input
+          type="number"
+          [(ngModel)]="almacenamiento_gb"
+          name="almacenamiento_gb"
+          min="1"
+          required
+        />
       </div>
 
       <div class="form-group">
@@ -78,13 +98,25 @@
 
       <div class="form-group">
         <label>Nivel de CPU</label>
-        <input type="number" [(ngModel)]="nivel_cpu" name="nivel_cpu" min="1" required />
+        <input
+          type="number"
+          [(ngModel)]="nivel_cpu"
+          name="nivel_cpu"
+          min="1"
+          required
+        />
       </div>
 
       <div class="form-group">
         <label>Salud de batería (%)</label>
-        <input type="number" [(ngModel)]="salud_bateria" name="salud_bateria"
-          min="0" max="100" required />
+        <input
+          type="number"
+          [(ngModel)]="salud_bateria"
+          name="salud_bateria"
+          min="0"
+          max="100"
+          required
+        />
       </div>
 
       <div class="form-group">
@@ -111,7 +143,11 @@
       </button>
 
       @if (equipoSeleccionado) {
-        <button type="button" class="btn-secondary" (click)="limpiarFormulario()">
+        <button
+          type="button"
+          class="btn-secondary"
+          (click)="limpiarFormulario()"
+        >
           Cancelar
         </button>
       }
@@ -119,6 +155,114 @@
   </form>
 </div>
 
+<!-- MOTOR 2: RECOMENDACIÓN DE EQUIPOS -->
+<div class="content-card recomendaciones-section">
+
+  <h2>Recomendación de equipos</h2>
+
+  <p>
+    Selecciona un perfil de puesto para encontrar equipos
+    disponibles que cumplan sus requisitos.
+  </p>
+
+  <div class="recomendaciones-filtros">
+
+    <div class="form-group">
+      <label for="perfilSeleccionado">Perfil de puesto</label>
+
+      <select
+        id="perfilSeleccionado"
+        name="perfilSeleccionado"
+        [(ngModel)]="perfilSeleccionado"
+      >
+        <option [ngValue]="null">Selecciona un perfil</option>
+
+        @for (perfil of perfiles; track perfil.id) {
+          <option [ngValue]="perfil.id">
+            {{ perfil.nombre }}
+          </option>
+        }
+      </select>
+      @if (perfilesError) {
+        <p class="message error">{{ perfilesError }}</p>
+      }
+    </div>
+
+    <button
+      type="button"
+      class="btn-primary"
+      (click)="consultarRecomendaciones()"
+      [disabled]="recomendacionesCargando"
+    >
+      {{ recomendacionesCargando
+        ? 'Buscando...'
+        : 'Buscar recomendaciones' }}
+    </button>
+
+  </div>
+
+  @if (recomendacionesCargando) {
+    <p>Buscando equipos disponibles...</p>
+  }
+
+  @if (recomendacionesError) {
+    <p class="message error">
+      {{ recomendacionesError }}
+    </p>
+  }
+
+  @if (recomendaciones.length > 0) {
+
+    <h3>Equipos recomendados</h3>
+
+    <div class="table-container">
+      <table>
+        <thead>
+          <tr>
+            <th>Equipo</th>
+            <th>Salud</th>
+            <th>Sobredimensionamiento</th>
+            <th>Ajuste</th>
+            <th>Puntaje</th>
+            <th>Explicación</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          @for (
+            recomendacion of recomendaciones;
+            track recomendacion.equipo_id
+          ) {
+            <tr>
+              <td>{{ recomendacion.equipo }}</td>
+              <td>{{ recomendacion.indice_salud }}%</td>
+              <td>{{ recomendacion.sobredimensionamiento }}</td>
+              <td>{{ recomendacion.ajuste }}</td>
+              <td>
+                <strong>{{ recomendacion.puntaje }}</strong>
+              </td>
+              <td>{{ recomendacion.explicacion }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  @if (
+    !recomendacionesCargando &&
+    recomendaciones.length === 0 &&
+    !recomendacionesError &&
+    perfilSeleccionado !== null
+  ) {
+    <p>
+      No hay equipos disponibles que cumplan los requisitos de este perfil.
+    </p>
+  }
+
+</div>
+
+<!-- TABLA DE EQUIPOS REGISTRADOS -->
 <div class="content-card">
   <h2>Equipos registrados</h2>
 
@@ -134,6 +278,7 @@
             <th>Marca</th>
             <th>Modelo</th>
             <th>Estado</th>
+            <th>Salud</th>
             <th>Costo</th>
             <th>Acciones</th>
           </tr>
@@ -147,17 +292,69 @@
               <td>{{ equipo.marca }}</td>
               <td>{{ equipo.modelo }}</td>
               <td>{{ equipo.estado }}</td>
+
+              <!-- COLUMNA SALUD -->
+              <td>
+                @if (saludCargando[equipo.id]) {
+                  <span>Calculando...</span>
+                } @else if (resultadosSalud[equipo.id]; as salud) {
+                  <strong>{{ salud.indice_salud }}%</strong>
+                  <br>
+                  <span>{{ salud.nivel }}</span>
+                  <br>
+                  <small>{{ salud.recomendacion }}</small>
+                  <br>
+                  <button
+                    type="button"
+                    class="btn-edit"
+                    (click)="consultarSalud(equipo)"
+                  >
+                    Recalcular
+                  </button>
+                } @else {
+                  <button
+                    type="button"
+                    class="btn-edit"
+                    (click)="consultarSalud(equipo)"
+                  >
+                    Calcular salud
+                  </button>
+                }
+
+                @if (saludError[equipo.id]) {
+                  <p class="message error">
+                    {{ saludError[equipo.id] }}
+                  </p>
+                }
+              </td>
+
+              <!-- COLUMNA COSTO -->
               <td>{{ equipo.costo_adquisicion }}</td>
+
+              <!-- COLUMNA ACCIONES -->
               <td>
                 <div class="table-actions">
-                  <button class="btn-edit" (click)="editarEquipo(equipo)">Editar</button>
-                  <button class="btn-delete" (click)="eliminarEquipo(equipo.id)">Eliminar</button>
+                  <button
+                    type="button"
+                    class="btn-edit"
+                    (click)="editarEquipo(equipo)"
+                  >
+                    Editar
+                  </button>
+
+                  <button
+                    type="button"
+                    class="btn-delete"
+                    (click)="eliminarEquipo(equipo.id)"
+                  >
+                    Eliminar
+                  </button>
                 </div>
               </td>
             </tr>
           } @empty {
             <tr>
-              <td colspan="7">No hay equipos registrados.</td>
+              <td colspan="8">No hay equipos registrados.</td>
             </tr>
           }
         </tbody>

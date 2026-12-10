@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import Q
 
 
 class TipoEquipo(models.Model):
@@ -36,7 +37,17 @@ class Equipo(models.Model):
         decimal_places=2
     )
 
-    estado = models.CharField(max_length=30)
+    class Estado(models.TextChoices):
+        ACTIVO = 'Activo', 'Activo'
+        EN_MANTENIMIENTO = 'En mantenimiento', 'En mantenimiento'
+        BAJA_SOLICITADA = 'Baja solicitada', 'Baja solicitada'
+        DADO_DE_BAJA = 'Dado de baja', 'Dado de baja'
+
+    estado = models.CharField(
+        max_length=30,
+        choices=Estado.choices,
+        default=Estado.ACTIVO
+    )
 
     ram_gb = models.IntegerField()
     almacenamiento_gb = models.IntegerField()
@@ -44,6 +55,7 @@ class Equipo(models.Model):
     nivel_cpu = models.IntegerField()
 
     salud_bateria = models.IntegerField()
+    tiene_bateria = models.BooleanField(default=True)
 
     ultima_fecha_mantenimiento = models.DateField(
         null=True,
@@ -91,6 +103,13 @@ class Asignacion(models.Model):
         db_table = 'asignaciones'
         verbose_name = 'asignación'
         verbose_name_plural = 'Asignaciones'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['equipo'],
+                condition=Q(vigente=True),
+                name='uq_asignacion_vigente_equipo'
+            )
+        ]
 
     def __str__(self):
         return f'{self.equipo.codigo_inventario} - {self.colaborador}'

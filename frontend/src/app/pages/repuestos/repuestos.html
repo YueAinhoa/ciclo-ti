@@ -1,0 +1,242 @@
+<div class="pagina-operativa">
+  <div class="encabezado">
+    <h1>Gestión de repuestos</h1>
+    <p>Administra el catálogo y consulta su uso en órdenes de mantenimiento.</p>
+  </div>
+
+  <section class="formulario-contenedor">
+    <div class="titulo-seccion">
+      <h2>{{ repuestoEditandoId === null ? 'Crear repuesto' : 'Editar repuesto' }}</h2>
+      <p>El estado del catálogo se administra desde el backend.</p>
+    </div>
+
+    <form (ngSubmit)="guardarRepuesto()" #formularioRepuesto="ngForm">
+      <div class="campos-formulario">
+        <div class="campo">
+          <label for="nombre-repuesto">Nombre</label>
+          <input
+            id="nombre-repuesto"
+            name="nombre"
+            type="text"
+            maxlength="100"
+            [(ngModel)]="nombre"
+            required
+          >
+        </div>
+
+        <div class="campo campo-completo">
+          <label for="descripcion-repuesto">Descripción</label>
+          <textarea
+            id="descripcion-repuesto"
+            name="descripcion"
+            rows="3"
+            [(ngModel)]="descripcion"
+          ></textarea>
+        </div>
+      </div>
+
+      <div class="acciones-formulario">
+        <button
+          type="submit"
+          [disabled]="guardandoRepuesto || !formularioRepuesto.valid"
+        >
+          {{ guardandoRepuesto ? 'Guardando...' : (repuestoEditandoId === null ? 'Crear repuesto' : 'Guardar cambios') }}
+        </button>
+        <button
+          *ngIf="repuestoEditandoId !== null"
+          type="button"
+          class="secundario"
+          (click)="cancelarEdicion()"
+          [disabled]="guardandoRepuesto"
+        >
+          Cancelar
+        </button>
+      </div>
+    </form>
+
+    <div *ngIf="mensajeCatalogo" class="mensaje" [ngClass]="tipoMensajeCatalogo">
+      {{ mensajeCatalogo }}
+    </div>
+  </section>
+
+  <section class="listado-contenedor">
+    <div class="titulo-seccion">
+      <h2>Catálogo de repuestos</h2>
+      <p>Se muestran los repuestos activos e inactivos.</p>
+    </div>
+
+    <div class="tabla-contenedor">
+      <table>
+        <thead>
+          <tr>
+            <th>Nombre</th>
+            <th>Descripción</th>
+            <th>Estado</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let repuesto of repuestos">
+            <td>{{ repuesto.nombre }}</td>
+            <td>{{ repuesto.descripcion || 'Sin descripción' }}</td>
+            <td>
+              <span
+                class="etiqueta-estado"
+                [ngClass]="repuesto.activo ? 'activo' : 'inactivo'"
+              >
+                {{ repuesto.activo ? 'Activo' : 'Inactivo' }}
+              </span>
+            </td>
+            <td>
+              <div class="acciones-tabla">
+                <button
+                  type="button"
+                  (click)="editarRepuesto(repuesto)"
+                  [disabled]="guardandoRepuesto"
+                >
+                  Editar
+                </button>
+                <button
+                  *ngIf="repuesto.activo"
+                  type="button"
+                  class="peligro"
+                  (click)="desactivarRepuesto(repuesto)"
+                >
+                  Desactivar
+                </button>
+              </div>
+            </td>
+          </tr>
+          <tr *ngIf="!cargandoCatalogo && repuestos.length === 0">
+            <td colspan="4" class="sin-registros">No hay repuestos registrados.</td>
+          </tr>
+          <tr *ngIf="cargandoCatalogo">
+            <td colspan="4" class="sin-registros">Cargando catálogo...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="formulario-contenedor">
+    <div class="titulo-seccion">
+      <h2>Registrar uso de repuesto</h2>
+      <p>Solo se permiten órdenes en diagnóstico y repuestos activos.</p>
+    </div>
+
+    <form (ngSubmit)="registrarUso()" #formularioUso="ngForm">
+      <div class="campos-formulario">
+        <div class="campo">
+          <label for="orden-uso">Orden de mantenimiento</label>
+          <select
+            id="orden-uso"
+            name="orden_id"
+            [(ngModel)]="nuevoUso.orden_id"
+            required
+          >
+            <option [ngValue]="0" disabled>Selecciona una orden</option>
+            <option *ngFor="let orden of ordenesEnDiagnostico" [ngValue]="orden.id">
+              Orden #{{ orden.id }} - {{ orden.equipo }}
+            </option>
+          </select>
+        </div>
+
+        <div class="campo">
+          <label for="repuesto-uso">Repuesto activo</label>
+          <select
+            id="repuesto-uso"
+            name="repuesto_id"
+            [(ngModel)]="nuevoUso.repuesto_id"
+            required
+          >
+            <option [ngValue]="0" disabled>Selecciona un repuesto</option>
+            <option *ngFor="let repuesto of repuestosActivos" [ngValue]="repuesto.id">
+              {{ repuesto.nombre }}
+            </option>
+          </select>
+        </div>
+
+        <div class="campo">
+          <label for="cantidad-uso">Cantidad</label>
+          <input
+            id="cantidad-uso"
+            name="cantidad"
+            type="number"
+            min="1"
+            step="1"
+            [(ngModel)]="nuevoUso.cantidad"
+            required
+          >
+        </div>
+
+        <div class="campo">
+          <label for="costo-unitario">Costo unitario</label>
+          <input
+            id="costo-unitario"
+            name="costo_unitario"
+            type="number"
+            min="0"
+            max="99999999.99"
+            step="0.01"
+            [(ngModel)]="nuevoUso.costo_unitario"
+            required
+          >
+        </div>
+      </div>
+
+      <div class="acciones-formulario">
+        <button
+          type="submit"
+          [disabled]="
+            guardandoUso ||
+            !formularioUso.valid ||
+            ordenesEnDiagnostico.length === 0 ||
+            repuestosActivos.length === 0
+          "
+        >
+          {{ guardandoUso ? 'Registrando...' : 'Registrar uso' }}
+        </button>
+      </div>
+    </form>
+
+    <div *ngIf="mensajeUso" class="mensaje" [ngClass]="tipoMensajeUso">
+      {{ mensajeUso }}
+    </div>
+  </section>
+
+  <section class="listado-contenedor">
+    <div class="titulo-seccion">
+      <h2>Usos registrados</h2>
+      <p>Los usos son históricos y no se editan ni eliminan desde la aplicación.</p>
+    </div>
+
+    <div class="tabla-contenedor">
+      <table>
+        <thead>
+          <tr>
+            <th>Orden</th>
+            <th>Repuesto</th>
+            <th>Cantidad</th>
+            <th>Costo unitario</th>
+            <th>Subtotal</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let uso of usos">
+            <td>{{ etiquetaOrden(uso.orden_id) }}</td>
+            <td>{{ nombreRepuesto(uso.repuesto_id) }}</td>
+            <td>{{ uso.cantidad }}</td>
+            <td>{{ uso.costo_unitario }}</td>
+            <td>{{ uso.subtotal }}</td>
+          </tr>
+          <tr *ngIf="!cargandoUsos && usos.length === 0">
+            <td colspan="5" class="sin-registros">No hay usos registrados.</td>
+          </tr>
+          <tr *ngIf="cargandoUsos">
+            <td colspan="5" class="sin-registros">Cargando usos...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

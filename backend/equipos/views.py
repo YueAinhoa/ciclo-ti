@@ -21,8 +21,6 @@ class EquipoViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdministradorTI]
 
     def get_queryset(self):
-        from django.db.models import Q
-
         queryset = super().get_queryset()
 
         tipo_id = self.request.query_params.get('tipo')
@@ -32,9 +30,19 @@ class EquipoViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(tipo_equipo_id=tipo_id)
 
         if disponibles == 'true':
-            queryset = queryset.filter(estado='Activo').exclude(
+            queryset = queryset.filter(estado=Equipo.Estado.ACTIVO)
+            disponibles_qs = queryset.exclude(
                 asignacion__vigente=True
             )
+            asignacion_id = self.request.query_params.get('asignacion_id')
+            if asignacion_id:
+                asignacion_actual_qs = queryset.filter(
+                    asignacion__pk=asignacion_id,
+                    asignacion__vigente=True
+                )
+                queryset = (disponibles_qs | asignacion_actual_qs).distinct()
+            else:
+                queryset = disponibles_qs
 
         return queryset.distinct()
 

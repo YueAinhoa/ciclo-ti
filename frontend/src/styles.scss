@@ -1,3 +1,37 @@
+:root {
+  --color-navy: #142A43;
+  --color-action: #203F63;
+  --color-background: #F1F3F6;
+  --color-surface: #FFFFFF;
+  --color-border: #D9E0E8;
+  --color-text-primary: #1F2937;
+  --color-text-secondary: #526174;
+
+  --color-success: #285D43;
+  --color-success-soft: #EAF3EE;
+  --color-success-border: #C9DED1;
+  --color-warning: #765817;
+  --color-warning-soft: #F7F1E2;
+  --color-warning-border: #E9DAB5;
+  --color-error: #913F45;
+  --color-error-soft: #F8EBEC;
+  --color-error-border: #E9CBCD;
+  --color-info: #315D82;
+  --color-info-soft: #EAF1F7;
+  --color-info-border: #CCDCE9;
+
+  --radius-card: 12px;
+  --radius-control: 8px;
+  --shadow-card: 0 2px 12px rgba(20, 42, 67, 0.06);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -7,7 +41,7 @@ body {
   margin: 0;
   min-height: 100%;
   font-family: Arial, Helvetica, sans-serif;
-  background-color: #f1f5f9;
+  background-color: var(--color-background);
 }
 
 button,

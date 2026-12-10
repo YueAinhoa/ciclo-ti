@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     # Aplicaciones de CicloTI
     'usuarios',
     'equipos',
+    'core',
 ]
 
 MIDDLEWARE = [
@@ -93,11 +94,13 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+DATABASE_URL = os.getenv('DATABASE_URL')
+
 DATABASES = {
     'default': dj_database_url.config(
-        default=os.getenv('DATABASE_URL'),
+        default=DATABASE_URL,
         conn_max_age=600,
-        ssl_require=True
+        ssl_require=not DEBUG
     )
 }
 

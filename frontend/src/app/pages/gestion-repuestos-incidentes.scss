@@ -1,0 +1,232 @@
+.pagina-operativa {
+  padding: 24px;
+  color: #263238;
+
+  .encabezado {
+    margin-bottom: 28px;
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 26px;
+      font-weight: 700;
+    }
+
+    p {
+      margin: 0;
+      color: #718096;
+      font-size: 14px;
+    }
+  }
+
+  .formulario-contenedor,
+  .listado-contenedor {
+    margin-bottom: 24px;
+    padding: 24px;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+  }
+
+  .titulo-seccion {
+    margin-bottom: 22px;
+
+    h2 {
+      margin: 0 0 6px;
+      font-size: 19px;
+      font-weight: 600;
+    }
+
+    p {
+      margin: 0;
+      color: #718096;
+      font-size: 13px;
+    }
+  }
+
+  .campos-formulario {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  .campo {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    label {
+      color: #374151;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    input,
+    select,
+    textarea {
+      width: 100%;
+      padding: 11px 12px;
+      color: #374151;
+      background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+
+      &:focus {
+        border-color: #2563eb;
+        box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+      }
+    }
+
+    textarea {
+      resize: vertical;
+    }
+  }
+
+  .campo-completo {
+    grid-column: 1 / -1;
+  }
+
+  .acciones-formulario,
+  .acciones-tabla {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 20px;
+
+    button {
+      padding: 11px 18px;
+      color: #fff;
+      background: #2563eb;
+      border: 0;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:hover:not(:disabled) {
+        background: #1d4ed8;
+      }
+
+      &:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+
+      &.secundario {
+        color: #374151;
+        background: #e5e7eb;
+
+        &:hover:not(:disabled) {
+          background: #d1d5db;
+        }
+      }
+
+      &.peligro {
+        background: #dc2626;
+
+        &:hover:not(:disabled) {
+          background: #b91c1c;
+        }
+      }
+    }
+  }
+
+  .acciones-tabla {
+    justify-content: flex-start;
+    margin-top: 0;
+
+    button {
+      padding: 7px 10px;
+      font-size: 12px;
+    }
+  }
+
+  .mensaje {
+    margin-top: 16px;
+    padding: 12px;
+    border-radius: 6px;
+    font-size: 13px;
+
+    &.exito {
+      color: #166534;
+      background: #dcfce7;
+    }
+
+    &.error {
+      color: #991b1b;
+      background: #fee2e2;
+    }
+  }
+
+  .tabla-contenedor {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+
+    th,
+    td {
+      padding: 14px 12px;
+      text-align: left;
+      border-bottom: 1px solid #e5e7eb;
+    }
+
+    th {
+      color: #4b5563;
+      background: #f9fafb;
+      font-weight: 600;
+    }
+
+    td {
+      color: #374151;
+    }
+  }
+
+  .etiqueta-estado {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+
+    &.activo {
+      color: #166534;
+      background: #dcfce7;
+    }
+
+    &.inactivo {
+      color: #991b1b;
+      background: #fee2e2;
+    }
+  }
+
+  .sin-registros {
+    padding: 28px;
+    color: #9ca3af;
+    text-align: center;
+  }
+
+  @media (max-width: 768px) {
+    padding: 16px;
+
+    .campos-formulario {
+      grid-template-columns: 1fr;
+    }
+
+    .campo-completo {
+      grid-column: auto;
+    }
+
+    .formulario-contenedor,
+    .listado-contenedor {
+      padding: 16px;
+    }
+  }
+}
