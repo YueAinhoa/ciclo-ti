@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
+    DashboardResumenAPIView,
     SaludEquipoAPIView,
     RecomendacionesEquiposAPIView,
     OrdenesMantenimientoAPIView,
@@ -27,6 +28,11 @@ router.register('repuestos', RepuestoViewSet, basename='repuesto')
 
 urlpatterns = [
     *router.urls,
+    path(
+        'dashboard/resumen/',
+        DashboardResumenAPIView.as_view(),
+        name='core-dashboard-resumen'
+    ),
     path(
         'salud/<int:equipo_id>/',
         SaludEquipoAPIView.as_view(),

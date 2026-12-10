@@ -37,6 +37,98 @@ from .services import (
 )
 
 
+class DashboardResumenAPITests(TestCase):
+    def setUp(self):
+        self.rol_admin = Rol.objects.create(nombre='Administrador TI')
+        rol_colaborador = Rol.objects.create(nombre='Colaborador')
+        self.area = Area.objects.create(
+            nombre='Tecnologia',
+            descripcion='Area de tecnologia'
+        )
+        perfil = PerfilPuesto.objects.create(
+            nombre='Desarrollo',
+            ram_minima_gb=8,
+            almacenamiento_minimo_gb=256,
+            nivel_cpu_minimo=2
+        )
+        self.admin = Usuario.objects.create_user(
+            correo='admin_dashboard@test.com',
+            password='Prueba12345',
+            nombre='Admin',
+            apellido='Dashboard',
+            rol=self.rol_admin,
+            area=self.area,
+            perfil_puesto=perfil
+        )
+        colaborador = Usuario.objects.create_user(
+            correo='colaborador_dashboard@test.com',
+            password='Prueba12345',
+            nombre='Colaborador',
+            apellido='Dashboard',
+            rol=rol_colaborador,
+            area=self.area,
+            perfil_puesto=perfil
+        )
+        tipo = TipoEquipo.objects.create(
+            nombre='Laptop',
+            vida_util_meses=36,
+            frecuencia_mantenimiento_dias=90
+        )
+        equipo = Equipo.objects.create(
+            codigo_inventario='DASH-001',
+            tipo_equipo=tipo,
+            marca='Dell',
+            modelo='Latitude',
+            fecha_adquisicion=timezone.localdate(),
+            costo_adquisicion=Decimal('1000.00'),
+            estado=Equipo.Estado.ACTIVO,
+            ram_gb=16,
+            almacenamiento_gb=512,
+            tipo_almacenamiento='SSD',
+            nivel_cpu=3,
+            salud_bateria=100,
+            tiene_bateria=True,
+            contiene_datos=False
+        )
+        Asignacion.objects.create(
+            equipo=equipo,
+            colaborador=colaborador,
+            fecha_inicio=timezone.localdate(),
+            vigente=True
+        )
+        Asignacion.objects.create(
+            equipo=equipo,
+            colaborador=colaborador,
+            fecha_inicio=timezone.localdate(),
+            fecha_fin=timezone.localdate(),
+            vigente=False
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+        self.url = reverse('core-dashboard-resumen')
+
+    def test_devuelve_conteos_actuales_y_solo_asignaciones_vigentes(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {
+            'usuarios': 2,
+            'equipos': 1,
+            'asignaciones_vigentes': 1,
+            'areas': 1,
+        })
+
+    def test_requiere_permiso_de_administrador_ti(self):
+        colaborador = Usuario.objects.get(
+            correo='colaborador_dashboard@test.com'
+        )
+        self.client.force_authenticate(user=colaborador)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 403)
+
+
 class MotorSaludTests(TestCase):
 
     def setUp(self):

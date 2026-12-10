@@ -3,6 +3,13 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { Api } from './api';
 
+export interface DashboardResumen {
+  usuarios: number;
+  equipos: number;
+  asignaciones_vigentes: number;
+  areas: number;
+}
+
 export interface ResultadoSalud {
   equipo: string;
   indice_salud: number;
@@ -294,6 +301,12 @@ export class Core {
   obtenerOrdenes(): Observable<OrdenMantenimiento[]> {
     return this.api.getAll<OrdenMantenimiento[]>(
       'core/ordenes'
+    );
+  }
+
+  obtenerResumenDashboard(): Observable<DashboardResumen> {
+    return this.api.getAll<DashboardResumen>(
+      'core/dashboard/resumen'
     );
   }
 

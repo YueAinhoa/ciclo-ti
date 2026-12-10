@@ -9,7 +9,7 @@ from .models import (
     Repuesto,
 )
 from .services import generar_orden_mantenimiento
-from usuarios.models import Usuario
+from usuarios.models import Area, Usuario
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 from .services import asignar_tecnico_orden
@@ -71,6 +71,20 @@ def _is_expected_unique_violation(error, constraint_name, sqlite_columns):
             f'UNIQUE constraint failed: {", ".join(sqlite_columns)}'
         )
     )
+
+
+class DashboardResumenAPIView(APIView):
+    permission_classes = [IsAdministradorTI]
+
+    def get(self, request):
+        return Response({
+            'usuarios': Usuario.objects.count(),
+            'equipos': Equipo.objects.count(),
+            'asignaciones_vigentes': Asignacion.objects.filter(
+                vigente=True
+            ).count(),
+            'areas': Area.objects.count(),
+        })
 
 
 class SaludEquipoAPIView(APIView):

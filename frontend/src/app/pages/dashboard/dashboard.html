@@ -12,13 +12,15 @@
   </div>
 
   <!-- Indicadores principales -->
+  <p *ngIf="cargando" role="status">Cargando indicadores...</p>
+  <p *ngIf="error" role="alert">{{ error }}</p>
   <div class="dashboard-stats">
 
     <div class="stat-card">
       <div class="stat-icon users-icon">♙</div>
       <div class="stat-info">
         <span>Total de usuarios</span>
-        <h3>--</h3>
+        <h3>{{ resumen?.usuarios ?? '—' }}</h3>
         <small>Usuarios registrados</small>
       </div>
     </div>
@@ -27,7 +29,7 @@
       <div class="stat-icon equipment-icon">▣</div>
       <div class="stat-info">
         <span>Total de equipos</span>
-        <h3>--</h3>
+        <h3>{{ resumen?.equipos ?? '—' }}</h3>
         <small>Equipos registrados</small>
       </div>
     </div>
@@ -36,7 +38,7 @@
       <div class="stat-icon assignments-icon">⇄</div>
       <div class="stat-info">
         <span>Asignaciones vigentes</span>
-        <h3>--</h3>
+        <h3>{{ resumen?.asignaciones_vigentes ?? '—' }}</h3>
         <small>Equipos actualmente asignados</small>
       </div>
     </div>
@@ -45,7 +47,7 @@
       <div class="stat-icon areas-icon">▤</div>
       <div class="stat-info">
         <span>Total de áreas</span>
-        <h3>--</h3>
+        <h3>{{ resumen?.areas ?? '—' }}</h3>
         <small>Áreas registradas</small>
       </div>
     </div>
