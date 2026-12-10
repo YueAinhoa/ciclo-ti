@@ -6,7 +6,9 @@ from usuarios.models import PerfilPuesto
 from .services import recomendar_equipos
 from usuarios.models import PerfilPuesto, Usuario, Rol, Area
 from equipos.models import TipoEquipo, Equipo, Asignacion
-
+from django.urls import reverse
+from rest_framework.test import APIClient
+from core.serializers import IncidenteElectricoSerializer
 
 from django.test import TestCase
 from django.utils import timezone
@@ -21,8 +23,10 @@ from .models import (
     Repuesto,
     RepuestoOrden,
     IncidenteElectrico,
+    Dictamen,
+    HistorialEquipo,
+    SolicitudCambioEquipo,
 )
-
 from .services import (
     calcular_indice_salud,
     priorizar_ordenes_mantenimiento,
@@ -600,3 +604,215 @@ class PriorizarOrdenesTests(TestCase):
 
         self.assertEqual(resultado[0]['orden_id'], orden_antigua.id)
         self.assertEqual(resultado[1]['orden_id'], orden_reciente.id)
+class ReasignacionEquipoTests(TestCase):
+
+    def setUp(self):
+        ConfiguracionMotorSalud.objects.create()
+
+        self.tipo = TipoEquipo.objects.create(
+            nombre='Laptop',
+            vida_util_meses=36,
+            frecuencia_mantenimiento_dias=90
+        )
+
+        self.area = Area.objects.create(
+            nombre='Tecnologia',
+            descripcion='Area de tecnologia'
+        )
+
+        self.perfil = PerfilPuesto.objects.create(
+            nombre='Desarrollo',
+            ram_minima_gb=16,
+            almacenamiento_minimo_gb=512,
+            nivel_cpu_minimo=3
+        )
+
+        self.rol_admin = Rol.objects.create(
+            nombre='Administrador TI'
+        )
+
+        self.rol_colaborador = Rol.objects.create(
+            nombre='Colaborador'
+        )
+
+        self.admin = Usuario.objects.create_user(
+            correo='admin_reasignacion@test.com',
+            password='Prueba12345',
+            nombre='Admin',
+            apellido='Prueba',
+            rol=self.rol_admin,
+            area=self.area,
+            perfil_puesto=self.perfil
+        )
+
+        self.colaborador = Usuario.objects.create_user(
+            correo='colaborador_reasignacion@test.com',
+            password='Prueba12345',
+            nombre='Colaborador',
+            apellido='Prueba',
+            rol=self.rol_colaborador,
+            area=self.area,
+            perfil_puesto=self.perfil
+        )
+
+        self.equipo_anterior = Equipo.objects.create(
+            codigo_inventario='REASIG-001',
+            tipo_equipo=self.tipo,
+            marca='Dell',
+            modelo='Latitude anterior',
+            fecha_adquisicion=timezone.localdate(),
+            costo_adquisicion=Decimal('900.00'),
+            estado=Equipo.Estado.EN_MANTENIMIENTO,
+            ram_gb=8,
+            almacenamiento_gb=256,
+            tipo_almacenamiento='SSD',
+            nivel_cpu=2,
+            salud_bateria=100,
+            tiene_bateria=True,
+            contiene_datos=False
+        )
+
+        self.equipo_nuevo = Equipo.objects.create(
+            codigo_inventario='REASIG-002',
+            tipo_equipo=self.tipo,
+            marca='Dell',
+            modelo='Latitude nuevo',
+            fecha_adquisicion=timezone.localdate(),
+            costo_adquisicion=Decimal('1200.00'),
+            estado=Equipo.Estado.ACTIVO,
+            ram_gb=16,
+            almacenamiento_gb=512,
+            tipo_almacenamiento='SSD',
+            nivel_cpu=3,
+            salud_bateria=100,
+            tiene_bateria=True,
+            contiene_datos=False
+        )
+
+        self.asignacion_anterior = Asignacion.objects.create(
+            equipo=self.equipo_anterior,
+            colaborador=self.colaborador,
+            fecha_inicio=timezone.localdate(),
+            vigente=True
+        )
+
+        self.orden = OrdenMantenimiento.objects.create(
+            equipo=self.equipo_anterior,
+            origen=OrdenMantenimiento.Origen.REPORTE_FALLA,
+            estado=OrdenMantenimiento.Estado.EN_DIAGNOSTICO,
+            descripcion='Solicitud de reasignacion de prueba'
+        )
+
+        Dictamen.objects.create(
+            orden=self.orden,
+            decision_sistema=Dictamen.Decision.REASIGNAR,
+            decision_tecnico=Dictamen.Decision.REASIGNAR,
+            observacion='El equipo requiere reasignacion.'
+        )
+
+        self.solicitud = SolicitudCambioEquipo.objects.create(
+            orden=self.orden,
+            solicitante=self.colaborador,
+            equipo_actual=self.equipo_anterior,
+            area_destino=self.area,
+            perfil_destino=self.perfil,
+            equipo_seleccionado=self.equipo_nuevo,
+            motivo='El equipo actual no cumple los requisitos del puesto.'
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_aprobar_reasignacion_devuelve_equipo_anterior_al_inventario(self):
+
+        url = reverse(
+            'resolver-solicitud-cambio-equipo',
+            kwargs={'solicitud_id': self.solicitud.id}
+        )
+
+        response = self.client.post(
+            url,
+            {
+                'estado': SolicitudCambioEquipo.Estado.APROBADA,
+                'observacion_admin': 'Reasignacion aprobada.'
+            },
+            format='json'
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.solicitud.refresh_from_db()
+        self.equipo_anterior.refresh_from_db()
+        self.equipo_nuevo.refresh_from_db()
+        self.orden.refresh_from_db()
+        self.asignacion_anterior.refresh_from_db()
+
+        # La solicitud debe quedar aprobada.
+        self.assertEqual(
+            self.solicitud.estado,
+            SolicitudCambioEquipo.Estado.APROBADA
+        )
+
+        # El equipo anterior debe regresar al inventario.
+        self.assertEqual(
+            self.equipo_anterior.estado,
+            Equipo.Estado.ACTIVO
+        )
+
+        # La asignacion anterior debe quedar cerrada.
+        self.assertFalse(self.asignacion_anterior.vigente)
+        self.assertIsNotNone(self.asignacion_anterior.fecha_fin)
+
+        # El equipo nuevo debe quedar asignado al colaborador.
+        self.assertTrue(
+            Asignacion.objects.filter(
+                equipo=self.equipo_nuevo,
+                colaborador=self.colaborador,
+                vigente=True
+            ).exists()
+        )
+
+        # La orden de mantenimiento debe quedar cerrada.
+        self.assertEqual(
+            self.orden.estado,
+            OrdenMantenimiento.Estado.CERRADA
+        )
+
+        # El historial debe registrar el retorno al inventario.
+        historial = HistorialEquipo.objects.filter(
+            equipo=self.equipo_anterior
+        ).latest('fecha_cambio')
+
+        self.assertEqual(
+            historial.estado_anterior,
+            Equipo.Estado.EN_MANTENIMIENTO
+        )
+
+        self.assertEqual(
+            historial.estado_nuevo,
+            Equipo.Estado.ACTIVO
+        )
+
+        self.assertIn(
+            'Equipo devuelto al inventario disponible.',
+            historial.observacion
+        )
+    def test_no_permite_incidentes_en_equipos_dados_de_baja(self):
+
+        # Cambiar el estado del equipo a dado de baja.
+        self.equipo_nuevo.estado = Equipo.Estado.DADO_DE_BAJA
+        self.equipo_nuevo.save(update_fields=['estado'])
+
+        # Intentar registrar un incidente eléctrico.
+        serializer = IncidenteElectricoSerializer(
+            data={
+                'equipo_id': self.equipo_nuevo.id,
+                'descripcion': 'Prueba de incidente eléctrico.',
+                'fecha_incidente': timezone.localdate().isoformat()
+            }
+        )
+
+        # El registro debe ser rechazado.
+        self.assertFalse(serializer.is_valid())
+
+        self.assertIn('equipo_id', serializer.errors)

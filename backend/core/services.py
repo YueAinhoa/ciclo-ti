@@ -347,6 +347,59 @@ def recomendar_equipos(perfil, equipo_actual=None):
     # Devolver como máximo tres recomendaciones.
     return recomendaciones[:3]
 
+def calcular_decision_sistema(orden):
+    """
+    Calcula la decisión recomendada por el sistema
+    utilizando los motores de salud y recomendación.
+    """
+
+    equipo = orden.equipo
+
+    # Motor 1: calcular la salud del equipo.
+    resultado_salud = calcular_indice_salud(equipo)
+
+    config = ConfiguracionMotorSalud.obtener()
+
+    indice_salud = Decimal(
+        str(resultado_salud['indice_salud'])
+    )
+
+    # Regla 1: recomendar solicitar la baja.
+    if (
+        resultado_salud['alertas']['recomendar_baja_por_costo']
+        or indice_salud < Decimal(str(config.umbral_vigilancia))
+    ):
+        return Dictamen.Decision.SOLICITAR_BAJA
+
+    # Buscar al custodio actual del equipo.
+    asignacion = Asignacion.objects.filter(
+        equipo=equipo,
+        vigente=True
+    ).select_related(
+        'colaborador__perfil_puesto'
+    ).first()
+
+    # Regla 2: evaluar si el equipo cumple el perfil.
+    if asignacion:
+        perfil = asignacion.colaborador.perfil_puesto
+
+        cumple_perfil = (
+            equipo.ram_gb >= perfil.ram_minima_gb
+            and equipo.almacenamiento_gb >= perfil.almacenamiento_minimo_gb
+            and equipo.nivel_cpu >= perfil.nivel_cpu_minimo
+        )
+
+        if not cumple_perfil:
+            recomendaciones = recomendar_equipos(
+                perfil,
+                equipo_actual=equipo
+            )
+
+            if recomendaciones:
+                return Dictamen.Decision.REASIGNAR
+
+    # Regla 3: si no se cumplen las anteriores, recomendar reparar.
+    return Dictamen.Decision.REPARAR
 def generar_orden_mantenimiento(equipo, origen, descripcion=''):
     """
     Genera una orden de mantenimiento para un equipo.

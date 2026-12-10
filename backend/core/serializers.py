@@ -94,6 +94,15 @@ class IncidenteElectricoSerializer(serializers.ModelSerializer):
             'fecha_incidente',
         ]
         read_only_fields = ['id']
+
+    def validate_equipo_id(self, equipo):
+        if equipo.estado == Equipo.Estado.DADO_DE_BAJA:
+            raise serializers.ValidationError(
+                'No se pueden registrar incidentes en equipos dados de baja.'
+            )
+
+        return equipo
+
 class RepuestoOrdenSerializer(serializers.ModelSerializer):
 
     orden_id = serializers.PrimaryKeyRelatedField(
@@ -119,6 +128,20 @@ class RepuestoOrdenSerializer(serializers.ModelSerializer):
             'subtotal',
         ]
         read_only_fields = ['id', 'subtotal']
+
+    def validate_cantidad(self, value):
+        if value <= 0:
+            raise serializers.ValidationError(
+                'La cantidad debe ser mayor que cero.'
+            )
+        return value
+
+    def validate_costo_unitario(self, value):
+        if value < 0:
+            raise serializers.ValidationError(
+                'El costo unitario no puede ser negativo.'
+            )
+        return value
 class DictamenSerializer(serializers.ModelSerializer):
 
     orden_id = serializers.PrimaryKeyRelatedField(
@@ -136,7 +159,11 @@ class DictamenSerializer(serializers.ModelSerializer):
             'observacion',
             'fecha_emision',
         ]
-        read_only_fields = ['id', 'fecha_emision']
+        read_only_fields = [
+            'id',
+            'fecha_emision',
+            'decision_sistema'
+        ]
 class SolicitudBajaSerializer(serializers.ModelSerializer):
 
     orden_id = serializers.PrimaryKeyRelatedField(

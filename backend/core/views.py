@@ -20,10 +20,10 @@ from .serializers import (
 )
 from equipos.models import Equipo, Asignacion
 from usuarios.models import PerfilPuesto
-from usuarios.permissions import IsAdministradorTI
-
+from usuarios.permissions import IsAdministradorTI, IsColaborador
 from .services import (
     calcular_indice_salud,
+    calcular_decision_sistema,
     recomendar_equipos,
     priorizar_ordenes_mantenimiento,
     iniciar_diagnostico_orden,
@@ -376,7 +376,6 @@ class DictamenOrdenAPIView(APIView):
                 {'error': 'La orden todavía no tiene un dictamen.'},
                 status=status.HTTP_404_NOT_FOUND
             )
-
     def post(self, request, orden_id):
         try:
             orden = OrdenMantenimiento.objects.get(pk=orden_id)
@@ -394,12 +393,19 @@ class DictamenOrdenAPIView(APIView):
                 )
 
             datos = request.data.copy()
-            datos['orden_id'] = orden.id
+            datos.pop('decision_sistema', None)
+            datos.pop('orden_id', None)
 
             serializer = DictamenSerializer(data=datos)
 
             if serializer.is_valid():
-                dictamen = serializer.save()
+                decision_sistema = calcular_decision_sistema(orden)
+
+                dictamen = serializer.save(
+                    orden=orden,
+                    decision_sistema=decision_sistema
+                )
+
                 return Response(
                     DictamenSerializer(dictamen).data,
                     status=status.HTTP_201_CREATED
@@ -415,6 +421,7 @@ class DictamenOrdenAPIView(APIView):
                 {'error': 'La orden no existe.'},
                 status=status.HTTP_404_NOT_FOUND
             )
+
 class FinalizarReparacionAPIView(APIView):
     permission_classes = [IsAdministradorTI]
 
@@ -664,8 +671,23 @@ class ResolverSolicitudBajaAPIView(APIView):
                 {'error': 'La solicitud de baja no existe.'},
                 status=status.HTTP_404_NOT_FOUND
             )
+
 class SolicitudesCambioEquipoAPIView(APIView):
-    permission_classes = [IsAdministradorTI]
+
+    def get_permissions(self):
+        usuario = self.request.user
+
+        if self.request.method == 'GET':
+            return [IsAdministradorTI()]
+
+        if (
+            usuario.is_authenticated
+            and usuario.rol
+            and usuario.rol.nombre == 'Administrador TI'
+        ):
+            return [IsAdministradorTI()]
+
+        return [IsColaborador()]
 
     def get(self, request):
         solicitudes = SolicitudCambioEquipo.objects.select_related(
@@ -684,7 +706,18 @@ class SolicitudesCambioEquipoAPIView(APIView):
         return Response(serializer.data)
 
     def post(self, request):
-        serializer = SolicitudCambioEquipoSerializer(data=request.data)
+        datos = request.data.copy()
+
+        es_administrador = (
+            request.user.rol
+            and request.user.rol.nombre == 'Administrador TI'
+        )
+
+        # El colaborador solo puede crear solicitudes a su nombre.
+        if not es_administrador:
+            datos['solicitante_id'] = request.user.id
+
+        serializer = SolicitudCambioEquipoSerializer(data=datos)
 
         if not serializer.is_valid():
             return Response(
@@ -692,48 +725,88 @@ class SolicitudesCambioEquipoAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        datos = serializer.validated_data
-        equipo_actual = datos['equipo_actual']
-        orden = datos.get('orden')
+        datos_validados = serializer.validated_data
+        solicitante = datos_validados['solicitante']
+        equipo_actual = datos_validados['equipo_actual']
+        orden = datos_validados.get('orden')
 
-        if orden is None:
+        # Verificar que el equipo esté asignado al solicitante.
+        tiene_asignacion = Asignacion.objects.filter(
+            colaborador=solicitante,
+            equipo=equipo_actual,
+            vigente=True
+        ).exists()
+
+        if not tiene_asignacion:
             return Response(
-                {'error': 'Debes vincular una orden de mantenimiento.'},
+                {'error': 'El equipo seleccionado no está asignado al solicitante.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        if orden.equipo_id != equipo_actual.id:
-            return Response(
-                {'error': 'La orden no corresponde al equipo actual.'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        # Validaciones para solicitudes vinculadas a mantenimiento.
+        if orden is not None:
 
-        if orden.estado != OrdenMantenimiento.Estado.EN_DIAGNOSTICO:
-            return Response(
-                {'error': 'La orden debe estar en diagnóstico.'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            if orden.equipo_id != equipo_actual.id:
+                return Response(
+                    {'error': 'La orden no corresponde al equipo actual.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
-        if not hasattr(orden, 'dictamen') or orden.dictamen.decision_tecnico != Dictamen.Decision.REASIGNAR:
-            return Response(
-                {'error': 'La orden debe tener un dictamen REASIGNAR.'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        equipo_seleccionado = datos.get('equipo_seleccionado')
+            if orden.estado != OrdenMantenimiento.Estado.EN_DIAGNOSTICO:
+                return Response(
+                    {'error': 'La orden debe estar en diagnóstico.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
-        if equipo_actual.estado != Equipo.Estado.EN_MANTENIMIENTO:
-            return Response(
-                {'error': 'El equipo actual debe estar en mantenimiento.'},
-                status=400
-            )
+            if (
+                not hasattr(orden, 'dictamen')
+                or orden.dictamen.decision_tecnico
+                != Dictamen.Decision.REASIGNAR
+            ):
+                return Response(
+                    {'error': 'La orden debe tener un dictamen REASIGNAR.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
-        if equipo_seleccionado and equipo_seleccionado.estado != Equipo.Estado.ACTIVO:
-            return Response(
-                {'error': 'El equipo seleccionado debe estar activo.'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            if equipo_actual.estado != Equipo.Estado.EN_MANTENIMIENTO:
+                return Response(
+                    {'error': 'El equipo actual debe estar en mantenimiento.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
-        solicitud = serializer.save()
+        # Validaciones para solicitudes independientes.
+        else:
+            if equipo_actual.estado != Equipo.Estado.ACTIVO:
+                return Response(
+                    {'error': 'El equipo actual debe estar activo.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+        equipo_seleccionado = datos_validados.get(
+            'equipo_seleccionado'
+        )
+
+        if equipo_seleccionado is not None:
+
+            if equipo_seleccionado.estado != Equipo.Estado.ACTIVO:
+                return Response(
+                    {'error': 'El equipo seleccionado debe estar activo.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            if Asignacion.objects.filter(
+                equipo=equipo_seleccionado,
+                vigente=True
+            ).exists():
+                return Response(
+                    {'error': 'El equipo seleccionado ya está asignado.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+        solicitud = serializer.save(
+            solicitante=solicitante,
+            estado=SolicitudCambioEquipo.Estado.PENDIENTE
+        )
 
         return Response(
             SolicitudCambioEquipoSerializer(solicitud).data,
@@ -748,7 +821,9 @@ class ResolverSolicitudCambioEquipoAPIView(APIView):
                 solicitud = SolicitudCambioEquipo.objects.select_for_update().select_related(
                     'solicitante',
                     'equipo_actual',
-                    'perfil_destino'
+                    'perfil_destino',
+                    'area_destino',
+                    'equipo_seleccionado'
                 ).get(pk=solicitud_id)
 
                 if solicitud.estado != SolicitudCambioEquipo.Estado.PENDIENTE:
@@ -765,30 +840,50 @@ class ResolverSolicitudCambioEquipoAPIView(APIView):
                     SolicitudCambioEquipo.Estado.RECHAZADA
                 ]:
                     return Response(
-                        {'error': 'La decision debe ser APROBADA o RECHAZADA.'},
+                        {'error': 'La decisión debe ser APROBADA o RECHAZADA.'},
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
+                # PROCESO DE APROBACIÓN
                 if decision == SolicitudCambioEquipo.Estado.APROBADA:
+
                     orden = solicitud.orden
+                    equipo_actual = solicitud.equipo_actual
 
-                    if orden is None:
-                        return Response(
-                            {'error': 'La solicitud no tiene una orden vinculada.'},
-                            status=status.HTTP_400_BAD_REQUEST
-                        )
+                    # Validaciones para solicitudes vinculadas a mantenimiento.
+                    if orden is not None:
 
-                    if orden.estado != OrdenMantenimiento.Estado.EN_DIAGNOSTICO:
-                        return Response(
-                            {'error': 'La orden debe estar en diagnóstico.'},
-                            status=status.HTTP_400_BAD_REQUEST
-                        )
+                        if orden.estado != OrdenMantenimiento.Estado.EN_DIAGNOSTICO:
+                            return Response(
+                                {'error': 'La orden debe estar en diagnóstico.'},
+                                status=status.HTTP_400_BAD_REQUEST
+                            )
 
-                    if not hasattr(orden, 'dictamen') or orden.dictamen.decision_tecnico != Dictamen.Decision.REASIGNAR:
-                        return Response(
-                            {'error': 'La orden no tiene un dictamen REASIGNAR.'},
-                            status=status.HTTP_400_BAD_REQUEST
-                        )
+                        if (
+                            not hasattr(orden, 'dictamen')
+                            or orden.dictamen.decision_tecnico != Dictamen.Decision.REASIGNAR
+                        ):
+                            return Response(
+                                {'error': 'La orden no tiene un dictamen REASIGNAR.'},
+                                status=status.HTTP_400_BAD_REQUEST
+                            )
+
+                        if equipo_actual.estado != Equipo.Estado.EN_MANTENIMIENTO:
+                            return Response(
+                                {'error': 'El equipo actual debe estar en mantenimiento.'},
+                                status=status.HTTP_400_BAD_REQUEST
+                            )
+
+                    # Validaciones para solicitudes independientes.
+                    else:
+
+                        if equipo_actual.estado != Equipo.Estado.ACTIVO:
+                            return Response(
+                                {'error': 'El equipo actual debe estar activo.'},
+                                status=status.HTTP_400_BAD_REQUEST
+                            )
+
+                    # Verificar el equipo nuevo.
                     equipo_nuevo = solicitud.equipo_seleccionado
 
                     if equipo_nuevo is None:
@@ -799,7 +894,7 @@ class ResolverSolicitudCambioEquipoAPIView(APIView):
 
                     if equipo_nuevo.estado != Equipo.Estado.ACTIVO:
                         return Response(
-                            {'error': 'El equipo seleccionado no esta activo.'},
+                            {'error': 'El equipo seleccionado no está activo.'},
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
@@ -808,56 +903,65 @@ class ResolverSolicitudCambioEquipoAPIView(APIView):
                         vigente=True
                     ).exists():
                         return Response(
-                            {'error': 'El equipo seleccionado ya tiene una asignacion vigente.'},
+                            {'error': 'El equipo seleccionado ya tiene una asignación vigente.'},
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
+                    # Verificar que el equipo cumpla las recomendaciones.
                     recomendaciones = recomendar_equipos(
                         solicitud.perfil_destino,
-                        equipo_actual=solicitud.equipo_actual
+                        equipo_actual=equipo_actual
                     )
 
                     if equipo_nuevo.id not in [
                         item['equipo_id'] for item in recomendaciones
                     ]:
                         return Response(
-                            {'error': 'El equipo seleccionado no cumple los requisitos de recomendacion.'},
+                            {'error': 'El equipo seleccionado no cumple los requisitos de recomendación.'},
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
+                    # Buscar la asignación vigente del equipo anterior.
                     asignacion_anterior = Asignacion.objects.filter(
-                        equipo=solicitud.equipo_actual,
+                        equipo=equipo_actual,
                         colaborador=solicitud.solicitante,
                         vigente=True
                     ).first()
 
                     if asignacion_anterior is None:
                         return Response(
-                            {'error': 'No existe una asignacion vigente del equipo actual al colaborador.'},
+                            {'error': 'No existe una asignación vigente del equipo actual al colaborador.'},
                             status=status.HTTP_400_BAD_REQUEST
                         )
 
                     fecha_hoy = timezone.localdate()
 
+                    # Cerrar la asignación anterior.
                     asignacion_anterior.vigente = False
                     asignacion_anterior.fecha_fin = fecha_hoy
                     asignacion_anterior.save(
                         update_fields=['vigente', 'fecha_fin']
                     )
-                    estado_equipo_anterior = solicitud.equipo_actual.estado
+
+                    # Devolver el equipo anterior al inventario.
+                    estado_anterior = equipo_actual.estado
+                    equipo_actual.estado = Equipo.Estado.ACTIVO
+                    equipo_actual.save(update_fields=['estado'])
 
                     HistorialEquipo.objects.create(
-                        equipo=solicitud.equipo_actual,
+                        equipo=equipo_actual,
                         usuario=request.user,
-                        estado_anterior=estado_equipo_anterior,
-                        estado_nuevo=estado_equipo_anterior,
+                        estado_anterior=estado_anterior,
+                        estado_nuevo=Equipo.Estado.ACTIVO,
                         observacion=(
-                            f'Finalizacion de asignacion a {solicitud.solicitante}. '
+                            f'Finalización de asignación a {solicitud.solicitante}. '
                             f'Equipo reemplazado por {equipo_nuevo.codigo_inventario}. '
-                            f'Solicitud de cambio #{solicitud.id} aprobada.'
+                            f'Solicitud de cambio #{solicitud.id} aprobada. '
+                            f'Equipo devuelto al inventario disponible.'
                         )
                     )
 
+                    # Crear la nueva asignación.
                     Asignacion.objects.create(
                         equipo=equipo_nuevo,
                         colaborador=solicitud.solicitante,
@@ -865,19 +969,19 @@ class ResolverSolicitudCambioEquipoAPIView(APIView):
                         vigente=True
                     )
 
-                    estado_equipo = equipo_nuevo.estado
-
+                    # Registrar el historial del equipo nuevo.
                     HistorialEquipo.objects.create(
                         equipo=equipo_nuevo,
                         usuario=request.user,
-                        estado_anterior=estado_equipo,
-                        estado_nuevo=estado_equipo,
+                        estado_anterior=equipo_nuevo.estado,
+                        estado_nuevo=equipo_nuevo.estado,
                         observacion=(
                             f'Equipo asignado a {solicitud.solicitante}. '
                             f'Solicitud de cambio #{solicitud.id} aprobada.'
                         )
                     )
 
+                    # Actualizar el perfil y el área del colaborador.
                     solicitud.solicitante.perfil_puesto = solicitud.perfil_destino
 
                     if solicitud.area_destino:
@@ -886,13 +990,20 @@ class ResolverSolicitudCambioEquipoAPIView(APIView):
                     solicitud.solicitante.save(
                         update_fields=['perfil_puesto', 'area']
                     )
-                    orden.estado = OrdenMantenimiento.Estado.CERRADA
-                    orden.fecha_cierre = timezone.now()
-                    orden.save(update_fields=['estado', 'fecha_cierre'])
 
+                    # Cerrar la orden únicamente si existe.
+                    if orden is not None:
+                        orden.estado = OrdenMantenimiento.Estado.CERRADA
+                        orden.fecha_cierre = timezone.now()
+                        orden.save(
+                            update_fields=['estado', 'fecha_cierre']
+                        )
+
+                # Registrar la resolución, tanto si se aprueba como si se rechaza.
                 solicitud.estado = decision
                 solicitud.observacion_admin = observacion
                 solicitud.fecha_resolucion = timezone.now()
+
                 solicitud.save(
                     update_fields=[
                         'estado',
